@@ -1,169 +1,113 @@
-# CodexSwap
+<div align="center">
+  <img src="codex-swap.png" width="72" alt="">
+  <h1>CodexSwap</h1>
+  <p><strong>Switch Codex accounts and pick up the same local conversation.</strong></p>
+  <p>Windows x64 · Linux · English / Русский · <strong>100% VibeCode</strong></p>
+  <p><b>English</b> · <a href="README.ru.md">Русский</a> · <a href="https://github.com/DadmanAAA/CodexSwap/releases/latest">Latest release</a> · <a href="CHANGELOG.md">What's new</a> · <a href="SECURITY.md">Privacy</a></p>
+</div>
 
-Менеджер профилей Codex для Windows x64 и Linux. В Windows поддерживается запуск приложения из Microsoft Store и работа через CLI. Оба режима используют одни и те же сохранённые профили для общего каталога Codex.
+![CodexSwap with three example profiles, remaining quotas and a pinned chat](preview-en.png)
 
-![Окно CodexSwap с тестовыми профилями](preview.png)
+## Choose your download
 
-## Быстрые команды
+| Platform | Download | Start here |
+| --- | --- | --- |
+| Windows · Codex Desktop | [CodexSwap.exe](https://github.com/DadmanAAA/CodexSwap/releases/latest/download/CodexSwap.exe) | Run the standalone app. No Python or terminal required. |
+| Windows · GUI + CLI + CMD | [CodexSwap-Windows-x64.zip](https://github.com/DadmanAAA/CodexSwap/releases/latest/download/CodexSwap-Windows-x64.zip) | Extract all three files together. Open `CodexSwap.exe` or `CodexSwap.cmd`. |
+| Linux · GUI + CLI | [CodexSwap-Linux.zip](https://github.com/DadmanAAA/CodexSwap/releases/latest/download/CodexSwap-Linux.zip) | Extract and run the [Linux installer](#linux). |
 
-Нажми **Ctrl+K**, введи часть команды или имя профиля, выбери строку стрелками и нажми Enter. Для выхода из списка используй Esc. В поиске профилей Enter переключает аккаунт только при единственном совпадении.
+**100% VibeCode.** This independent project was built entirely through vibe coding. It handles real login data. Read [how profiles are stored](SECURITY.md) before adding accounts. Windows builds are unsigned.
 
-| Клавиши | Действие |
-| --- | --- |
-| Ctrl+K | Открыть список команд |
-| Ctrl+L | Свернуть полосы лимитов в одну строку с процентами или вернуть подробности |
-| Ctrl+J | Открыть общие чаты |
-| Ctrl+F | Найти профиль |
-| Ctrl+N | Добавить аккаунт |
-| F5 | Обновить профили и лимиты |
+## First switch
 
-Кнопка **По остатку ↓** поднимает вверх профили с наибольшим запасом по основным лимитам. Повторное нажатие возвращает порядок добавления. Номера профилей сохраняются. Наведи курсор на шкалу для просмотра использованного процента. В компактном режиме наведи его на процент для просмотра времени сброса.
+### Windows Desktop
 
-Лента из символов реагирует на наведение, нажатие и переключение профиля. Эффект длится около 0,7 секунды. Постоянной анимации в фоне нет. Отключить её можно через **Ctrl+K → Отключить анимацию**. Выбор сохраняется на этом компьютере, как и компактный режим.
+1. Sign in to the Microsoft Store version of Codex (`OpenAI.Codex`). Finish any tasks and quit Codex, including the tray icon.
+2. Open CodexSwap, select **Codex Desktop** and click **Save login**. Name this profile `main`.
+3. Click **+ Add** and confirm. CodexSwap saves the current login, clears the active login file and opens Codex. Sign in to another account, return and **Save login** as `work`.
+4. Quit Codex again and click **Switch** next to `main`. Check the account in the reopened Codex window. To cancel an unfinished sign-in, close Codex and switch back to a saved profile.
 
-## Общие чаты
+Use file-based ChatGPT sign-in in the default `%USERPROFILE%\.codex` directory. App versions using a different credential store may ignore a switch. For CLI mode, install [Codex CLI](https://developers.openai.com/codex/cli/) separately and run the commands below with `.\cxs.exe`.
 
-В CodexSwap нажми **Общие чаты**. В одном списке собраны локальные диалоги всех профилей в этом каталоге Codex. Поиск работает по названию и папке проекта. Выбери **Открыть** для разового запуска или **Закрепить**, чтобы при смене аккаунта возвращаться к этой переписке. Закрепление действует в графическом приложении и в командах с `-r`, включая запуск из другой папки. Для возврата к автоматическому выбору нажми **Снять закрепление**.
+### Linux
 
-В терминале выполни `cds chats` и выбери номер. Команда `cds chats --pin` запоминает выбор, `cds chats --unpin` снимает закрепление. Для разового открытия чата №3 с другим профилем используй `cds main2 --chat 3`. Номера зависят от времени последней активности. Закрепление сохраняет постоянный идентификатор чата.
-
-Без закрепления CLI выбирает последний локальный чат текущего проекта перед сменой профиля. В графическом режиме CLI используется указанная папка. Codex Desktop открывает последний локальный диалог среди всех проектов через [ссылку на чат](https://learn.chatgpt.com/docs/reference/commands). Поддержка ссылок зависит от версии приложения и регистрации протокола `codex://` в Windows.
-
-Список строится по локальному индексу `state_*.sqlite` в режиме чтения. Архив, пустые записи и служебные сессии исключаются. Сохраняется только идентификатор закреплённого чата в хранилище CodexSwap. Боковая панель самого Codex может по-прежнему зависеть от аккаунта. Облачные чаты, отдельные каталоги WSL и другие компьютеры не объединяются. Продолжая переписку через другой аккаунт, ты можешь передать ему контекст чата и проекта.
-
-## Codex Desktop для Windows
-
-Достаточно [скачать CodexSwap.exe](https://github.com/DadmanAAA/CodexSwap/releases/latest/download/CodexSwap.exe). Это самостоятельная сборка без цифровой подписи. Нужен установленный в Windows пакет Microsoft Store `OpenAI.Codex`. Для этого режима не требуется устанавливать CLI, Python или открывать терминал.
-
-1. Войди в Codex Desktop и закрой его, в том числе в области уведомлений. Заверши работающие задачи перед переключением.
-2. Запусти **CodexSwap.exe**, выбери вверху **Codex Desktop** и нажми **Сохранить вход**. Задай имя профиля, например `main`.
-3. Нажми **Добавить**. После подтверждения CodexSwap сохранит текущие данные входа в защищённом DPAPI хранилище, проверит запись и уберёт активный файл `auth.json`. Откроется приложение Codex. Войди в нужный аккаунт и вернись в CodexSwap. Нажми **Сохранить вход** и дай ему другое имя.
-4. Для переключения полностью закрой Codex и нажми **Переключить** или **Следующий**. CodexSwap выберет профиль и запросит запуск приложения. Проверь аккаунт в меню профиля самого Codex.
-
-При отмене входа закрой Codex и выбери сохранённый профиль. Если приложение не запустилось автоматически, открой его из меню «Пуск». При ошибке профиля нажми **Обновить**. Переключатель не завершает процессы принудительно.
-
-[Стандартный каталог приложения Windows](https://developers.openai.com/codex/app/windows/) — `%USERPROFILE%\.codex`. Этот режим рассчитан на файловую авторизацию ChatGPT в стандартном каталоге. Версии приложения с другим способом авторизации могут не подобрать выбранный профиль. Программа не переносит облачную историю и не меняет базы чатов или настройки проектов. Видимость переписок зависит от версии приложения, прав пользователя и рабочей области.
-
-## Как проверить аккаунт в CLI
-
-Нужна версия Codex CLI с параметром `--no-daemon` (проверено на 0.178.0). У общего фонового сервера может остаться прежний вход даже после выхода из терминала. В списке CodexSwap показан выбранный локальный профиль. Команды с `-r`, пункты 1 и 5 меню CMD и кнопка «Продолжить чат» запускают отдельный процесс Codex с выбранным входом. В новой сессии проверь аккаунт командой `/status`. Для нового чата запусти `codex --no-daemon`. Обычная команда `codex` может снова подключиться к старому серверу.
-
-## Остаток лимитов
-
-Открой окно CodexSwap, нажми **U** в меню Windows или выполни `cds usage`. Проценты и полоски показывают, сколько осталось. На каждой строке указаны местные дата и время автоматического сброса и оставшееся время. В графическом окне обратный отсчёт обновляется локально. Данные запрашиваются при открытии и обновлении списка, в том числе после смены профиля. Нажми **F5**, чтобы получить свежие значения.
-
-Программа показывает тариф, основные лимиты, число доступных ручных сбросов и дополнительные ограничения для моделей и ревью, если сервис сообщает их. Метка «Больше всего осталось» сравнивает наименьший из оставшихся процентов основных лимитов каждого профиля. Например, при 80% на пять часов и 10% на неделю для сравнения берётся 10%. Автоматического переключения и расходования сбросов нет.
-
-Запрос выполняется отдельно для каждого профиля напрямую к `https://chatgpt.com/backend-api/wham/usage` с его токеном доступа и идентификатором аккаунта. Программа не меняет авторизацию при чтении лимитов. Ответы не сохраняются на диск. Формат внутреннего API может измениться. Ошибка одного профиля отображается рядом с ним, остальные доступны. Команда `cds list` работает без сети.
-
-Идея панели и способ запроса лимитов взяты из [maddada/codex-swap](https://github.com/maddada/codex-swap). Реализация на Python самостоятельная.
-
-## Windows x64 с CLI
-
-1. Установи [Codex CLI](https://developers.openai.com/codex/cli/) для Windows. Проверь в PowerShell командой `codex --version`.
-2. Скачай [CodexSwap-Windows-x64.zip из приватного релиза](https://github.com/DadmanAAA/CodexSwap/releases/latest/download/CodexSwap-Windows-x64.zip). Распакуй все три файла в одну папку. Для работы нужны обычные права пользователя. Python отдельно устанавливать не нужно. Сборка без цифровой подписи.
-3. Открой **CodexSwap.cmd** для меню в терминале или **CodexSwap.exe** для графического окна. Оба интерфейса используют один список профилей. Файл **cxs.exe** выполняет команды меню. Его можно запускать отдельно, например `.\cxs.exe next -r`.
-
-### Меню CMD
-
-При первом запуске нажми **S**, если уже вошёл в Codex, и назови текущий профиль, например `main`. Для остальных профилей нажимай **A** и проходи вход по очереди. Если входа ещё нет, начни с **A**, затем активируй профиль через **3**. Нажми **6** и укажи папку проекта. При запуске из терминала используется текущая папка, при запуске двойным щелчком проверь путь внизу меню.
-
-| Клавиша | Действие |
-| --- | --- |
-| 1 | Следующий профиль и продолжение последнего чата проекта |
-| 2 / 4 | Следующий / предыдущий профиль |
-| 3 | Выбор по номеру или имени |
-| 5 / 6 | Продолжение чата / смена папки проекта |
-| A / D | Добавление через браузер / по коду устройства |
-| S / R | Сохранение текущего входа / удаление профиля |
-| C | Общие чаты в CLI |
-| U | Лимиты всех профилей и время сброса |
-| G / Q | Открыть графический интерфейс / выйти |
-
-Перед сменой профиля выйди из активного сеанса Codex. Если запускаешь его прямо из меню, после выхода снова появятся команды. Для работы сочетаний с буквами используй английскую раскладку.
-
-Записи профилей в `%LOCALAPPDATA%\codex-swap` зашифрованы с помощью DPAPI текущего пользователя Windows. Активный вход Codex остаётся в `%USERPROFILE%\.codex\auth.json` или соответствующем `CODEX_HOME`. Приложение работает с Windows-версией CLI. У Codex внутри WSL свой каталог.
-
-## Графический интерфейс в режиме CLI
-
-При первом запуске нажми **Сохранить вход**, если уже авторизован в Codex. Для новых профилей нажми **Добавить**. Закрой текущий сеанс Codex перед сменой входа. Выбери **Следующий** для перехода по кругу, **Назад** для возврата или **Переключить** у нужного профиля. В меню **•••** доступны повторный вход и удаление. Если аккаунт менялся вне приложения, нажми **Обновить**.
-
-Внизу окна укажи папку проекта. Она сохранится для следующих запусков. **Продолжить чат** запускает `codex --no-daemon resume` с идентификатором выбранного чата из папки проекта. Проверь, что выбранному аккаунту можно отправлять контекст этого проекта.
-
-Горячие клавиши — Ctrl+F для поиска, Ctrl+N для добавления, F5 для обновления.
-
-## Linux
-
-Для установки графического интерфейса и команд терминала выполни `./install-gui.sh`. Установщик использует uv или Python с venv и pip. Запускай через меню приложений **CodexSwap**, `cds --gui` или `codex-swap`. Для входа и продолжения чата нужен Konsole, Kitty, Alacritty, GNOME Terminal или xterm.
-
-### Команды терминала
-
-`cxs` переключает аккаунты ChatGPT для локального Codex CLI на Linux. Один каталог Codex остаётся общим для всех профилей. Для перехода на следующий аккаунт с открытием последнего чата выйди из Codex и выполни в каталоге проекта
+Install Python 3.11+, Codex CLI with `--no-daemon` support and either `uv` or `venv` + `pip`. Make sure `~/.local/bin` is on PATH.
 
 ```sh
-cxs next -r
+unzip CodexSwap-Linux.zip -d CodexSwap
+cd CodexSwap
+./install-gui.sh
+cxs --gui
 ```
 
-Если имя `cds` свободно, установщик добавляет его как вторую команду для `cxs`. Например, `cds` открывает меню, а `cds next -r` переключает профиль и продолжает чат.
+Open **CodexSwap** from the applications menu next time. For a terminal-only installation, run `./install.sh`. Both installers provide `cxs`, Fish completions and the shortcut `cds` if available.
 
-### Установка только CLI
+### CLI quick start
 
-Нужны Python 3.11+, Codex CLI с файловым входом ChatGPT и `~/.local/bin` в PATH. Зависимостей из pip нет. Установщик копирует программу и добавляет автодополнение для Fish.
+Exit running Codex sessions first. If you have no existing login, start with `cxs add main` instead of saving one.
 
 ```sh
-./install.sh
 cxs save main
-cxs add acc2 acc3 acc4 acc5 acc6
+cxs add work personal
+cxs usage
+cxs chats --pin
+cxs work -r
 ```
 
-Если ещё нет текущего входа, начни с `cxs add main` вместо `cxs save main`. Имена произвольные, число профилей не ограничено. Для каждого имени откроется отдельный вход через штатный `codex login`. Проверяй выбранный в браузере аккаунт. Если браузер подставляет предыдущий, открой выданную ссылку в приватном окне. При отмене уже добавленные профили сохранятся. Активный вход останется прежним.
+In the newly launched Codex session, run `/status`. If it still shows the old profile, close existing clients and use `cxs work -r` or `codex --no-daemon`. A long-running server can retain its previous login.
 
-### Справка
+## One local history
 
-| Команда | Действие |
+Use **Ctrl+J → Shared chats** to search by title or project. **Open** resumes once. **Pin** keeps that conversation selected across switches, including from another directory. Without a pin, the CLI resumes the latest chat in the selected project. Desktop tries the most recent local chat through `codex://`, subject to app support.
+
+Only the active `auth.json` changes inside `CODEX_HOME`. Sessions, local memory, project files, skills, settings and MCP configuration stay in place. The picker reads the local SQLite index. Separate homes, WSL installations, other devices and cloud histories stay separate. The Codex sidebar may still vary by account.
+
+> [!IMPORTANT]
+> Resuming can send chat and project context through the selected account. Only use profiles authorized for that work. Shared history provides no backup.
+
+## Quotas and shortcuts
+
+Bars show **remaining** quota. Hover to see usage, or hover over compact percentages to see reset times. Sort by **Quota ↓** to rank profiles by the lowest remaining percentage across their primary limits. Plan, extra limits and manual resets appear when available. Switching and spending resets are always manual.
+
+| Shortcut | Action |
 | --- | --- |
-| `cxs` | Меню. Введи номер или имя, Enter для следующего, + для добавления, q для выхода |
-| `cxs list` | Список с отметкой выбранного профиля |
-| `cxs usage` | Остаток лимитов всех аккаунтов |
-| `cxs usage main` | Проверить один профиль по имени или номеру |
-| `cxs usage --json` | Получить данные в JSON без токенов |
-| `cxs 2` или `cxs acc2` | Выбрать по номеру или имени |
-| `cxs next` | Следующий профиль по кругу в порядке добавления |
-| `cxs back` | Вернуться к предыдущему |
-| `cxs -r` | Выбрать профиль в меню и продолжить закреплённый или последний чат проекта |
-| `cxs main -r` | Вернуться в main и продолжить последний чат проекта |
-| `cxs add work --device` | Вход по коду устройства, если доступен |
-| `cxs save work` | Запомнить вход, сделанный через обычный `codex login` |
-| `cxs remove work` | После подтверждения удалить неактивный профиль из локального списка |
+| `Ctrl+K` | Search commands and profiles, or disable the short ASCII animation |
+| `Ctrl+F` / `Ctrl+N` | Find a profile / add an account |
+| `Ctrl+J` / `Ctrl+L` | Shared chats / compact view |
+| `F5` | Refresh profiles and quotas |
 
-При удалении номера следующих профилей меняются. Имя остаётся постоянным. Для выбора конкретного чата запусти `codex --no-daemon resume` после переключения. Для просмотра чатов из других каталогов есть `codex --no-daemon resume --all`.
+<details>
+<summary><b>Terminal commands and Windows menu</b></summary>
 
-## Что сохраняется
+| Command | Action |
+| --- | --- |
+| `cxs` / `cxs list` | Interactive menu / list local profiles offline |
+| `cxs 2` / `cxs work` | Switch by number or name |
+| `cxs next -r` / `cxs back` | Cycle and resume / restore previous profile |
+| `cxs add work --device` | Sign in with a device code where available |
+| `cxs remove work` | Remove an inactive local login after confirmation |
+| `cxs chats` / `cxs chats --unpin` | Pick a chat / clear the pin |
+| `cxs work --chat 3` | Open chat 3 once with the work profile |
+| `cxs usage work` / `cxs usage --json` | Check one profile / export quota data |
+| `cxs --help` | Show all options |
 
-Меняется только `auth.json` в текущем `CODEX_HOME` (обычно `~/.codex`). Сессии, локальная память, настройки проектов, навыки, MCP и рабочие файлы остаются на месте. Это общее хранилище без резервного копирования. Для разных каталогов `CODEX_HOME` списки профилей раздельные.
+In `CodexSwap.cmd`, press **1** to switch and resume, **2** to switch only, **U** for quotas, **C** for chats, **G** for the GUI and **Q** to exit.
 
-Перед переключением заверши работу CLI и останови активные задачи в IDE. [CLI и расширение могут использовать один вход](https://developers.openai.com/codex/auth/). Уже запущенные процессы могут сохранять старый вход в памяти или обновлять его. После смены перезапусти их. Для обычного переключения не выполняй `codex logout`.
+</details>
 
-[Возобновление чата](https://developers.openai.com/codex/cli/features/) зависит от версии Codex и прав аккаунта. При продолжении контекст проекта и переписка могут отправляться через выбранный аккаунт. Используй только аккаунты, которым можно доверить эти данные. Облачные чаты, память ChatGPT, права рабочей области, подключения и квоты между аккаунтами не переносятся. Программа меняет профиль только по команде.
+## Language and updates
 
-## Локальные данные
+English is the default. Choose **EN ▾ → Русский** or **RU ▾ → English**. The app restarts and remembers your choice. In CMD press **L**, or run `cxs --language ru` / `cxs --language en`.
 
-В Linux входы хранятся открытым текстом в `~/.local/share/codex-swap/<идентификатор каталога>/profiles.json`. Права каталогов 700, файла 600. Не публикуй этот каталог и не синхронизируй его через Git. Программы от твоего пользователя смогут читать эти данные. Удаление профиля не отзывает сеанс на сервере.
+The GUI checks the latest stable GitHub Release at startup and every six hours while visible. Choose **Later** or **Update and restart**. The latter downloads the matching package, verifies its size and SHA-256 against GitHub and replaces application files. Keep the Windows app in a writable folder and close other copies first.
 
-Перед заменой программа сохраняет актуальные токены активного профиля. Каждый файл записывается через временный файл и атомарную замену. При внешнем изменении входа во время выбора повтори команду. Если вход истёк, для неактивного профиля повтори `cxs add имя`, а для активного выполни `codex login` и затем `cxs save имя` с тем же аккаунтом. Режимы keyring, auto, ephemeral и API-ключи не поддерживаются.
+- **EN ▾ → Check automatically** toggles background checks. **Check for updates** runs one immediately.
+- In CMD press **V**. In the terminal, use `cxs --check-update` or `cxs --update` and confirm. Reopen after installation.
+- Private releases require [GitHub CLI](https://cli.github.com/) on PATH and `gh auth login` with repository access. Public releases work directly.
+- Versions before 1.5 need one manual upgrade. Source checkouts use `git pull` and the installer.
 
-## Проверка
+## Development
 
-Для проверки только CLI в Linux выполни `python3 -m unittest -v test_swap`. После установки интерфейса команда `~/.local/share/codex-swap-gui/venv/bin/python -m unittest -v` запускает все тесты во временных каталогах с имитацией CLI и вымышленными профилями.
+On Linux, run `~/.local/share/codex-swap-gui/venv/bin/python -m unittest -v` from the checkout after installation. Run `python3 package_linux.py` to build the Linux ZIP. The [Windows workflow](https://github.com/DadmanAAA/CodexSwap/blob/main/.github/workflows/windows.yml) tests the updater, compiles both executables with PyInstaller and launches them with sample data.
 
-## Сборка Windows
-
-В приватном репозитории выбери Actions → Windows → Run workflow. Сценарий на Windows x64 проверяет переключение профилей и поиск, собирает приложение с помощью PyInstaller и запускает готовый EXE в тестовом режиме. Результат доступен как артефакт CodexSwap-Windows-x64. Для локальной сборки в Windows с Python 3.13 x64 в отдельном виртуальном окружении выполни
-
-```powershell
-python -m pip install -r requirements.txt pyinstaller==6.16.0 Pillow
-python -m unittest -v test_gui test_quota test_desktop test_chats
-python -m PyInstaller --clean --noconfirm --onefile --windowed --icon codex-swap.png --add-data "codex-swap.png:." --name CodexSwap gui.py
-python -m PyInstaller --clean --noconfirm --onefile --console --icon codex-swap.png --name cxs codex_swap.py
-Copy-Item CodexSwap.cmd dist
-```
+Quota display and request handling were inspired by [maddada/codex-swap](https://github.com/maddada/codex-swap). This implementation uses Python and PySide6.
