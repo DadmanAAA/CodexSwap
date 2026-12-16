@@ -115,17 +115,18 @@ def snapshots(profiles):
         return dict(zip(profiles, pool.map(fetch, profiles.values())))
 
 
+def headroom(report):
+    core = [w for w in report.get("windows", []) if not w["scope"]]
+    if not core or any(w["remaining"] is None or
+                       (w["reset"] and w["reset"] <= time.time()) for w in core):
+        return -1
+    return 0 if report.get("blocked") else min(w["remaining"] for w in core)
+
+
 def best(reports):
-    scores = {}
-    for name, report in reports.items():
-        core = [w for w in report.get("windows", []) if not w["scope"]]
-        if report.get("blocked") or not core or any(
-            w["remaining"] is None or w["remaining"] <= 0 or
-            (w["reset"] and w["reset"] <= time.time()) for w in core
-        ):
-            continue
-        scores[name] = min(w["remaining"] for w in core)
-    return max(scores, key=scores.get, default=None)
+    scores = {name: headroom(report) for name, report in reports.items()}
+    key = max(scores, key=scores.get, default=None)
+    return key if key and scores[key] > 0 else None
 
 
 def summary(report):

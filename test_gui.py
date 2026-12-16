@@ -68,6 +68,59 @@ class DesktopTest(unittest.TestCase):
                 launch.assert_called_once()
             w.mode.setCurrentIndex(1)
 
+    def test_palette_and_shortcuts(self):
+        from PySide6.QtTest import QTest
+        menu = gui.Palette(self.window, [("Первый", 1), ("Второй", 2), ("Третий", 3)])
+        menu.show()
+        self.app.processEvents()
+        menu.query.setText("ой")
+        self.assertEqual(menu.list.currentRow(), 1)
+        menu.query.clear()
+        QTest.keyClick(menu.query, gui.Qt.Key_Down)
+        self.assertEqual(menu.list.currentRow(), 1)
+        menu.query.setText("ТРЕТ")
+        QTest.keyClick(menu.query, gui.Qt.Key_Return)
+        self.assertEqual(menu.selected, 3)
+        w = self.window
+        w.search.setText("o")
+        w.search.returnPressed.emit()
+        self.assertEqual(w.state.active, "main")
+        w.search.setText("work")
+        w.search.returnPressed.emit()
+        self.assertEqual(w.state.active, "work")
+
+    def test_compact_and_sort(self):
+        from test_quota import report
+        w = self.window
+        with patch.object(w.settings, "setValue"):
+            w.reports = {"home": gui.quota.parse(report(40, 30)),
+                         "work": gui.quota.parse(report(0, 98))}
+            w.sort_quota.click()
+            labels = w.scroll.widget().findChildren(gui.QLabel, "name")
+            self.assertEqual(labels[0].text(), "home")
+            w.compact.click()
+            w.tick()
+            self.assertFalse(w.scroll.widget().findChildren(gui.QProgressBar))
+            self.assertIn("60%", w.clocks[0][0].text())
+            w.compact.click()
+            self.assertEqual(len(w.scroll.widget().findChildren(gui.QProgressBar)), 4)
+            self.assertEqual(self.window.state.active, "main")
+
+    def test_banner_quiescence(self):
+        w = self.window
+        w.banner.set_motion(True)
+        self.assertFalse(w.banner.timer.isActive())
+        w.banner.pulse()
+        self.assertTrue(w.banner.timer.isActive())
+        for _ in range(12):
+            w.banner.step()
+        self.assertFalse(w.banner.timer.isActive())
+        w.banner.set_motion(False)
+        w.banner.pulse()
+        self.assertFalse(w.banner.timer.isActive())
+        w.hide()
+        self.assertFalse(w.timer.isActive())
+
     def test_usage_view(self):
         from test_quota import report
         self.window.reports = {"home": gui.quota.parse(report()), "work": {"error": "offline"}}

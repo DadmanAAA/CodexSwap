@@ -1,5 +1,6 @@
 """CodexSwap desktop client."""
 from functools import partial
+from html import escape
 import os
 from pathlib import Path
 import shutil
@@ -18,48 +19,7 @@ from PySide6.QtWidgets import (
 )
 from codex_swap import Error, Switcher, WINDOWS, resume_command, check_name
 
-STYLE = """
-* { color:#e9eaf4; font-size:14px; }
-QWidget { background:transparent; }
-QWidget#root, QDialog, QMessageBox { background:#11131a; }
-QLabel { background:transparent; }
-#brand { font-size:21px; font-weight:700; }
-#mark { color:#1b1630; background:#b9a2ff; border-radius:11px; font-size:25px; font-weight:700; }
-#muted { color:#a0a5b8; font-size:13px; }
-#title { font-size:18px; font-weight:650; }
-#current { background:#222036; border:1px solid #393352; border-radius:16px; }
-#activeName { font-size:24px; font-weight:650; }
-#live { color:#76dfbe; font-size:13px; font-weight:600; }
-#row { background:#1b1e28; border-radius:12px; }
-#row:hover { background:#202430; }
-#name { font-size:15px; font-weight:600; }
-QPushButton, QLineEdit, QMenu, QComboBox {
-    border:1px solid #383b4c; background:#272a36; border-radius:9px; padding:9px 14px;
-}
-QPushButton { font-weight:550; }
-QPushButton:hover, QMenu::item:selected { background:#383c50; }
-QPushButton:pressed { background:#454962; }
-QPushButton#primary { color:#1b1530; background:#b9a2ff; border:1px solid #b9a2ff; font-weight:650; }
-QPushButton#primary:hover { background:#d0bfff; }
-QPushButton:disabled, QPushButton#primary:disabled { background:#232531; color:#7e8298; border-color:#323544; }
-QPushButton#quiet { color:#b5bbd2; background:transparent; border:1px solid transparent; padding:8px; }
-QPushButton#quiet:hover { background:#303347; color:white; }
-QLineEdit { background:#191c25; padding:9px 12px; selection-background-color:#785bbd; }
-QLineEdit:focus, QPushButton:focus { border:1px solid #a48deb; }
-QMenu { padding:5px; }
-QComboBox QAbstractItemView {background:#232531; selection-background-color:#504375;}
-QTreeWidget { background:#181b24; border:1px solid #343646; border-radius:10px; outline:0; }
-QTreeWidget::item { padding:9px 5px; border-bottom:1px solid #272b38; }
-QTreeWidget::item:selected { background:#453963; color:white; }
-QHeaderView::section { padding:10px; background:#252937; color:#bfc3d6; border:none; }
-QMenu::item { padding:8px 14px; border-radius:5px; }
-QScrollArea { border:none; }
-QScrollBar:vertical { width:7px; background:transparent; }
-QScrollBar::handle:vertical { background:#44485e; min-height:30px; border-radius:3px; }
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height:0; }
-#divider { background:#2b2e3b; }
-#notice { color:#f8bc90; font-size:13px; }
-"""
+from console_ui import Banner, Mark, Palette, Segments, style
 
 
 def label(text, style="muted"):
@@ -139,19 +99,13 @@ def meter(parent, window):
     text.setFixedWidth(88)
     row.addWidget(text)
     left = window["remaining"]
-    bar = QProgressBar()
-    bar.setTextVisible(False)
-    bar.setFixedHeight(8)
-    bar.setRange(0, 1000)
-    bar.setValue(round((left or 0) * 10))
-    color = "#7addbe" if (left or 0) > 30 else "#fac181" if (left or 0) > 10 else "#ff8e9b"
-    bar.setStyleSheet("QProgressBar {background:#333749; border:0; border-radius:4px;}"
-                      "QProgressBar::chunk {background:" + color + ";border-radius:4px;}")
+    bar = Segments(left)
+    bar.setAccessibleName(text.toolTip())
     row.addWidget(bar, 1)
-    amount = label("—" if left is None else f"{left:g}%", "name")
-    amount.setFixedWidth(70)
+    amount = label("—" if left is None else f"{left:g}%", "amount")
+    amount.setFixedWidth(58)
     amount.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-    amount.setStyleSheet("color:" + color)
+    amount.setStyleSheet("color:" + bar.ink.name())
     row.addWidget(amount)
     reset = label(quota.reset_text(window["reset"]))
     reset.setMinimumWidth(222)
@@ -246,11 +200,12 @@ class Window(QWidget):
         self.online = online
         self.setObjectName("root")
         self.setWindowTitle("CodexSwap")
-        self.resize(810, 720)
+        self.resize(930, 820)
         self.setMinimumSize(680, 530)
         self.settings = QSettings("CodexSwap", "Desktop")
         self.mode = QComboBox()
         self.mode.addItems(["Codex Desktop", "Codex CLI"])
+        self.mode.setMinimumWidth(150)
         preferred = self.settings.value("launchMode", "desktop" if desktop.installed() else "cli")
         self.mode.setCurrentIndex(0 if WINDOWS and preferred == "desktop" else 1)
         self.waiting = False
@@ -263,52 +218,73 @@ class Window(QWidget):
         self.state = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(26, 22, 26, 20)
-        layout.setSpacing(16)
-        head = line(layout)
-        mark = label("⇄", "mark")
-        mark.setFixedSize(38, 38)
-        mark.setAlignment(Qt.AlignCenter)
-        head.addWidget(mark)
-        head.addWidget(label("CodexSwap", "brand"))
+        layout.setSpacing(13)
+        head = line(layout, 8)
+        head.addWidget(Mark())
+        wordmark = label("CODEX", "brand")
+        wordmark.setTextFormat(Qt.RichText)
+        wordmark.setText('CODEX<span style="color:#898882">.SWAP</span>')
+        head.addWidget(wordmark)
         head.addStretch()
         if WINDOWS:
             head.addWidget(self.mode)
+        self.commands = button(">_ Ctrl K", self.palette, "key")
+        self.commands.setToolTip("Команды и быстрый выбор профиля  ·  Ctrl+K")
+        self.commands.setAccessibleName("Команды")
+        head.addWidget(self.commands)
         self.reload = button("Обновить", self.refresh, "quiet")
         head.addWidget(self.reload)
-        self.add = button("＋  Добавить", self.add_profile, "primary")
+        self.add = button("+  Добавить", self.add_profile, "primary")
         head.addWidget(self.add)
 
-        hero = QFrame()
-        hero.setObjectName("current")
-        box = QHBoxLayout(hero)
-        box.setContentsMargins(21, 17, 18, 17)
+        self.banner = Banner(self.settings.value("motion", True, type=bool))
+        box = QHBoxLayout(self.banner)
+        box.setContentsMargins(23, 16, 20, 17)
         left = QVBoxLayout()
-        self.status = label("", "live")
+        left.setSpacing(3)
+        self.status = label("", "status")
         self.active = label("", "activeName")
         left.addWidget(self.status)
         left.addWidget(self.active)
-        box.addLayout(left, 1)
-        self.back = button("Назад", partial(self.switch, "back"))
+        left.addSpacing(7)
+        controls = line(left, 8)
+        self.back = button("←  Назад", partial(self.switch, "back"))
         self.next = button("Следующий  →", partial(self.switch, "next"), "primary")
         self.save = button("Сохранить вход", partial(self.prompt, True), "primary")
         for item in (self.save, self.back, self.next):
-            box.addWidget(item)
-        layout.addWidget(hero)
+            controls.addWidget(item)
+        controls.addStretch()
+        box.addLayout(left)
+        box.addStretch()
+        layout.addWidget(self.banner)
 
         tools = line(layout)
         self.count = label("", "title")
         tools.addWidget(self.count)
-        self.updated = label("")
+        self.updated = label("", "updated")
         tools.addWidget(self.updated)
         tools.addStretch()
+        self.compact = button("≡", self.compact_mode, "key")
+        self.compact.setCheckable(True)
+        self.compact.setChecked(self.settings.value("compact", False, type=bool))
+        self.compact.setAccessibleName("Компактный список")
+        self.compact.setToolTip("Компактный список  ·  Ctrl+L")
+        tools.addWidget(self.compact)
+        self.sort_quota = button("По остатку ↓", self.sort_profiles, "key")
+        self.sort_quota.setCheckable(True)
+        self.sort_quota.setToolTip("Сначала профили с наибольшим остатком по основным лимитам")
+        tools.addWidget(self.sort_quota)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Поиск профиля    Ctrl+F")
+        self.search.setPlaceholderText("Поиск    Ctrl+F")
+        self.search.setToolTip("Enter переключает профиль, если найден один результат")
         self.search.setClearButtonEnabled(True)
-        self.search.setFixedWidth(235)
+        self.search.setFixedWidth(164)
         self.search.textChanged.connect(self.rows)
+        self.search.returnPressed.connect(self.switch_match)
         tools.addWidget(self.search)
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.NoFrame)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         layout.addWidget(self.scroll, 1)
         shared = line(layout)
@@ -327,7 +303,7 @@ class Window(QWidget):
         info = QVBoxLayout()
         self.caption = label("Папка проекта")
         info.addWidget(self.caption)
-        self.path = label("", "name")
+        self.path = label("", "path")
         info.addWidget(self.path)
         bottom.addLayout(info, 1)
         self.browse = button("Выбрать…", self.choose)
@@ -336,15 +312,60 @@ class Window(QWidget):
         bottom.addWidget(self.resume)
         self.update_path()
         for key, fn in (("Ctrl+F", self.search.setFocus), ("F5", self.refresh),
-                        ("Ctrl+N", self.add.click)):
+                        ("Ctrl+K", self.palette), ("Ctrl+J", self.conversations.click),
+                        ("Ctrl+L", self.compact.click), ("Ctrl+N", self.add.click)):
             QShortcut(QKeySequence(key), self, activated=fn)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
-        self.timer.start(30000)
+        self.timer.setInterval(30000)
         self.login_timer = QTimer(self)
         self.login_timer.timeout.connect(self.detect_login)
         self.mode.currentIndexChanged.connect(self.change_mode)
         self.refresh()
+
+    def switch_match(self):
+        if not self.search.text().strip() or not self.state:
+            return
+        matches = [name for name in self.state.profiles
+                   if self.search.text().casefold() in name.casefold()]
+        if (len(matches) == 1 and matches[0] != self.state.active
+                and (self.state.active or not self.state.current)):
+            self.switch(matches[0])
+
+    def sort_profiles(self):
+        self.rows()
+        self.scroll.verticalScrollBar().setValue(0)
+
+    def compact_mode(self):
+        self.settings.setValue("compact", self.compact.isChecked())
+        self.rows()
+
+    def toggle_motion(self):
+        self.banner.set_motion(not self.banner.motion)
+        self.settings.setValue("motion", self.banner.motion)
+        self.banner.pulse()
+
+    def palette(self):
+        actions = [
+            ("Общие чаты   /   Ctrl+J", self.conversations.click),
+            ("Поиск профиля   /   Ctrl+F", self.search.setFocus),
+            ("Обновить лимиты   /   F5", self.reload.click),
+            (self.resume.text(), self.resume.click),
+            ("Добавить профиль   /   Ctrl+N", self.add.click),
+            ("Исходный порядок" if self.sort_quota.isChecked() else "Сортировать по остатку",
+             self.sort_quota.click),
+            ("Полный список   /   Ctrl+L" if self.compact.isChecked() else
+             "Компактный список   /   Ctrl+L", self.compact.click),
+            ("Отключить анимацию" if self.banner.motion else "Включить анимацию",
+             self.toggle_motion),
+        ]
+        if self.state and (self.state.active or not self.state.current):
+            actions += [("Переключить  →  " + name, partial(self.switch, name))
+                        for name in self.state.profiles if name != self.state.active]
+        menu = Palette(self, actions)
+        if menu.exec() and menu.selected:
+            menu.selected()
+        menu.deleteLater()
 
     def desktop_mode(self):
         return self.mode.currentIndex() == 0
@@ -390,7 +411,10 @@ class Window(QWidget):
 
     def tick(self):
         for text, epoch in self.clocks:
-            text.setText(quota.reset_text(epoch))
+            if self.compact.isChecked() and text.objectName() == "compactValue":
+                text.setToolTip(quota.reset_text(epoch))
+            else:
+                text.setText(quota.reset_text(epoch))
 
     def load_usage(self):
         if self.reader:
@@ -401,7 +425,7 @@ class Window(QWidget):
             return
         self.reader = Quotas(self.state)
         self.reload.setEnabled(False)
-        self.updated.setText("Загружаю лимиты…")
+        self.updated.setText("Загрузка…")
         self.reader.finished.connect(self.apply_usage)
         self.reader.start()
 
@@ -509,9 +533,14 @@ class Window(QWidget):
             self.waiting = False
             self.login_timer.stop()
             message = "Вход найден. Нажми «Сохранить вход»." if unknown else "Вход уже есть в списке."
-        self.status.setText("●  Выбранный профиль" if active else self.mode.currentText())
+        self.status.setText("//  ВЫБРАННЫЙ ПРОФИЛЬ" if active else "//  " + self.mode.currentText().upper())
         name = active or ("Вход не сохранён" if unknown else "Нет активного профиля")
-        self.active.setText(self.active.fontMetrics().elidedText(name, Qt.ElideRight, 305))
+        self.active.setObjectName("activeName" if active else "title")
+        self.active.style().unpolish(self.active)
+        self.active.style().polish(self.active)
+        self.active.setTextFormat(Qt.RichText)
+        short = self.active.fontMetrics().elidedText(name, Qt.ElideRight, 232)
+        self.active.setText(escape(short) + '<span style="color:#87867f">_</span>')
         self.active.setToolTip(name)
         self.save.setVisible(unknown)
         self.back.setVisible(not unknown)
@@ -531,7 +560,7 @@ class Window(QWidget):
         self.update_chat()
         self.note.setText(message)
         self.note.setVisible(bool(message))
-        self.count.setText(f"Профили   {len(s.profiles) if s else 0}")
+        self.count.setText(f"Профили   /   {len(s.profiles) if s else 0:02}")
         self.reports = {}
         self.rows()
         self.load_usage()
@@ -545,35 +574,56 @@ class Window(QWidget):
         layout.setContentsMargins(0, 0, 8, 0)
         layout.setSpacing(8)
         s = self.state
-        colors = ["#bba5ff", "#8ddce3", "#f7ba94", "#96dfb0", "#efaac9"]
-        for i, name in enumerate(s.profiles if s else []):
+        profiles = list(enumerate(s.profiles if s else []))
+        if self.sort_quota.isChecked():
+            profiles.sort(key=lambda pair: quota.headroom(self.reports.get(pair[1], {})), reverse=True)
+        compact = self.compact.isChecked()
+        for i, name in profiles:
             if self.search.text().casefold() not in name.casefold():
                 continue
             row = QFrame()
-            row.setObjectName("row")
+            row.setObjectName("selected" if name == s.active else "row")
             block = QVBoxLayout(row)
-            block.setContentsMargins(15, 11, 15, 13)
-            block.setSpacing(8)
+            block.setContentsMargins(16, 9, 16, 12)
+            block.setSpacing(6)
             box = line(block)
-            box.setSpacing(13)
-            avatar = label(name[:2].upper(), "name")
-            avatar.setAlignment(Qt.AlignCenter)
-            avatar.setFixedSize(38, 38)
-            avatar.setStyleSheet(f"background:{colors[i % len(colors)]}; color:#191825; border-radius:19px;")
-            box.addWidget(avatar)
+            box.setSpacing(10)
+            index = label(f"{i+1:02}", "index")
+            index.setAlignment(Qt.AlignCenter)
+            index.setFixedSize(32, 27)
+            box.addWidget(index)
             title = label(name, "name")
-            title.setText(title.fontMetrics().elidedText(name, Qt.ElideRight, 186))
+            title.setText(title.fontMetrics().elidedText(name, Qt.ElideRight, 150))
             title.setToolTip(name)
-            info = QVBoxLayout()
-            info.setSpacing(2)
-            info.addWidget(title)
+            box.addWidget(title)
             report = self.reports.get(name, {})
             summary = quota.summary(report)
-            if summary:
-                info.addWidget(label(summary))
-            box.addLayout(info, 1)
-            if name == top:
-                box.addWidget(label("Больше всего осталось", "live"))
+            if summary and not compact:
+                details = label(report.get("plan") or summary)
+                details.setToolTip(summary)
+                box.addWidget(details)
+            if report.get("blocked"):
+                box.addWidget(label("Лимит исчерпан", "notice"))
+            elif report.get("resets") and not compact:
+                box.addWidget(label("Сбросы  " + str(report["resets"])))
+            box.addStretch()
+            if compact and report.get("windows"):
+                for window in report["windows"]:
+                    if window["scope"]:
+                        continue
+                    left = window["remaining"]
+                    number = "—" if left is None else f"{left:g}%"
+                    value = label(window["period"] + " " + number, "amount")
+                    if left is not None and left < 20:
+                        value.setStyleSheet("color:#e3b783")
+                    value.setObjectName("compactValue")
+                    value.setToolTip(quota.reset_text(window["reset"]))
+                    self.clocks.append((value, window["reset"]))
+                    box.addWidget(value)
+            if name == top and not compact:
+                best = label("↑  Макс. остаток", "tag")
+                best.setToolTip("Наибольший остаток по основным лимитам")
+                box.addWidget(best)
             if name == s.active:
                 box.addWidget(label("●  Выбран   ", "live"))
             else:
@@ -585,8 +635,9 @@ class Window(QWidget):
                 box.addWidget(more)
             if "error" in report:
                 block.addWidget(label(report["error"], "notice"))
-            for window in report.get("windows", []):
-                self.clocks.append(meter(block, window))
+            if not compact or not any(not w["scope"] for w in report.get("windows", [])):
+                for window in report.get("windows", []):
+                    self.clocks.append(meter(block, window))
             layout.addWidget(row)
         if not layout.count():
             text = "Профили не найдены" if self.search.text() else "Сохрани текущий вход или добавь аккаунт"
@@ -626,6 +677,7 @@ class Window(QWidget):
             self.perform(lambda: desktop.switch_and_open(self.state, name, self.current_chat()))
         else:
             self.perform(lambda: self.state.switch(name))
+        self.banner.pulse()
 
     def prompt(self, save=False, existing=""):
         dialog = QDialog(self)
@@ -680,6 +732,15 @@ class Window(QWidget):
         self.refresh(message)
         self.raise_()
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.tick()
+        self.timer.start()
+
+    def hideEvent(self, event):
+        self.timer.stop()
+        super().hideEvent(event)
+
     def closeEvent(self, event):
         if self.worker and self.worker.isRunning():
             event.ignore()
@@ -695,8 +756,8 @@ class Window(QWidget):
 def application():
     app = QApplication([])
     app.setStyle("Fusion")
-    app.setFont(QFont("Segoe UI" if WINDOWS else "Noto Sans"))
-    app.setStyleSheet(STYLE)
+    app.setFont(QFont("Segoe UI" if WINDOWS else "Inter"))
+    app.setStyleSheet(style())
     return app
 
 

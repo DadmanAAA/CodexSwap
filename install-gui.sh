@@ -15,7 +15,7 @@ else
     "$base/venv/bin/python" -m pip install -r requirements.txt
 fi
 ./install.sh
-install -m 644 gui.py codex_swap.py desktop.py shared_chats.py quota.py "$base/"
+install -m 644 console_ui.py gui.py codex_swap.py desktop.py shared_chats.py quota.py "$base/"
 cat > "$bin/codex-swap" <<'LAUNCH'
 #!/bin/sh
 base="$HOME/.local/share/codex-swap-gui"
