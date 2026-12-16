@@ -1,0 +1,7 @@
+*
+!/.gitignore
+!/README.md
+!/codex_swap.py
+!/test_swap.py
+!/cxs.fish
+!/install.sh

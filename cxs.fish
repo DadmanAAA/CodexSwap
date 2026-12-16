@@ -1,0 +1,10 @@
+complete -c cxs -f
+complete -c cxs -n '__fish_is_first_token' -a 'next' -d 'Следующий аккаунт'
+complete -c cxs -n '__fish_is_first_token' -a 'back' -d 'Предыдущий аккаунт'
+complete -c cxs -n '__fish_is_first_token' -a 'add' -d 'Войти в новый аккаунт'
+complete -c cxs -n '__fish_is_first_token' -a 'list' -d 'Показать профили'
+complete -c cxs -n '__fish_is_first_token' -a 'save' -d 'Сохранить текущий вход'
+complete -c cxs -n '__fish_is_first_token' -a 'remove' -d 'Удалить локальный профиль'
+complete -c cxs -n '__fish_is_first_token; or __fish_seen_subcommand_from use remove' -a '(cxs names)' -d 'Профиль'
+complete -c cxs -s r -l resume -d 'Открыть последний чат проекта'
+complete -c cxs -n '__fish_seen_subcommand_from add' -l device -d 'Вход по коду'

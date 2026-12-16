@@ -1,0 +1,278 @@
+#!/usr/bin/env -S python3 -I
+"""Local ChatGPT profile switcher for Codex CLI on Linux."""
+import argparse
+import base64
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+import tomllib
+from contextlib import contextmanager
+
+
+class Error(Exception):
+    pass
+
+
+def private(path):
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    s = path.lstat()
+    if not stat.S_ISDIR(s.st_mode) or s.st_uid != os.getuid() or s.st_mode & 0o077:
+        raise Error(f"Нужен личный каталог с правами 700 — {path}")
+    return path
+
+
+def read(path):
+    if path.is_symlink():
+        raise Error(f"Символическая ссылка не поддерживается — {path}")
+    try:
+        return path.read_bytes()
+    except FileNotFoundError:
+        return None
+
+
+def write(path, data):
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".cxs-")
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp, path)
+        directory = os.open(path.parent, os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+
+
+@contextmanager
+def lock(path):
+    fd = os.open(path, os.O_NOFOLLOW | os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Error("Файл занят. Повтори команду после завершения операции.")
+        yield
+    finally:
+        os.close(fd)
+
+
+def identity(auth):
+    """Use local claims for matching profiles only. Codex validates the login."""
+    try:
+        t = auth["tokens"]
+        if auth["auth_mode"] != "chatgpt" or not all(
+            isinstance(t[k], str) and t[k] for k in
+            ("account_id", "id_token", "access_token", "refresh_token")
+        ):
+            raise ValueError
+        claims = json.loads(base64.urlsafe_b64decode(t["id_token"].split(".")[1] + "==="))
+        subject = claims["sub"]
+        if not isinstance(subject, str) or not subject:
+            raise ValueError
+        return subject, t["account_id"]
+    except (TypeError, KeyError, ValueError, IndexError):
+        raise Error("Нужен действующий формат входа ChatGPT через codex login.")
+
+
+COMMANDS = ("list", "add", "save", "use", "next", "back", "remove", "names")
+
+
+def check_name(name):
+    if not re.fullmatch(r"[\w][\w.-]{0,39}", name) or name.isdecimal() or name in (*COMMANDS, "q"):
+        raise Error("Выбери имя до 40 символов, например work2. Числа и команды заняты.")
+
+
+def login(device, vault):
+    with tempfile.TemporaryDirectory(dir=vault, prefix="login-") as tmp:
+        cmd = ["codex", "login", "-c", 'cli_auth_credentials_store="file"']
+        if device:
+            cmd.append("--device-auth")
+        env = dict(os.environ, CODEX_HOME=tmp)
+        for key in ("CODEX_API_KEY", "OPENAI_API_KEY", "CODEX_ACCESS_TOKEN"):
+            env.pop(key, None)
+        result = subprocess.run(cmd, env=env, cwd=tmp)
+        data = read(Path(tmp) / "auth.json")
+        if result.returncode or not data:
+            raise Error("Вход не завершён. Текущий аккаунт сохранён.")
+        auth = json.loads(data)
+        identity(auth)
+        return auth
+
+
+class Switcher:
+    def __init__(self):
+        home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").resolve()
+        home.mkdir(mode=0o700, parents=True, exist_ok=True)
+        config = tomllib.loads((read(home / "config.toml") or b"").decode())
+        if config.get("cli_auth_credentials_store", "file") != "file":
+            raise Error('Поддерживается только cli_auth_credentials_store = "file".')
+        key = hashlib.sha256(os.fsencode(home)).hexdigest()[:20]
+        self.vault = private(private(Path.home() / ".local/share/codex-swap") / key)
+        self.db = self.vault / "profiles.json"
+        self.path = home / "auth.json"
+        self.raw = read(self.path)
+        self.current = json.loads(self.raw) if self.raw is not None else None
+        self.snapshot = read(self.db)
+        state = json.loads(self.snapshot) if self.snapshot is not None else {"profiles": {}}
+        self.profiles = state["profiles"]
+        self.previous = state.get("previous")
+        self.active = None
+        current_id = identity(self.current) if self.raw is not None else None
+        for name, auth in self.profiles.items():
+            check_name(name)
+            if identity(auth) == current_id:
+                self.active = name
+
+    def commit(self, target=None):
+        with lock(self.vault / "lock"), lock(self.path.with_name("auth.json.lock")):
+            if read(self.path) != self.raw or read(self.db) != self.snapshot:
+                raise Error("Вход или список изменился. Открой cxs заново.")
+            # Capture rotated tokens before touching the live file.
+            if self.active:
+                self.profiles[self.active] = self.current
+            if target:
+                if self.current and not self.active:
+                    raise Error("Сначала сохрани текущий вход — cxs save имя")
+                self.previous = self.active
+            state = {"profiles": self.profiles, "previous": self.previous}
+            write(self.db, json.dumps(state).encode())
+            if target:
+                write(self.path, json.dumps(self.profiles[target]).encode())
+
+    def show(self):
+        print("Codex  ·  " + (self.active or ("вход не сохранён" if self.current else "нет входа")))
+        for i, name in enumerate(self.profiles, 1):
+            print(f" {'●' if name == self.active else ' '} {i:>2}  {name}")
+        if self.current and not self.active:
+            print("Сохранить текущий вход — cxs save имя")
+        if len(self.profiles) < 2:
+            print("Добавить аккаунт — cxs add имя")
+
+    def resolve(self, name):
+        if name.isdecimal() and 1 <= int(name) <= len(self.profiles):
+            return list(self.profiles)[int(name) - 1]
+        if name not in self.profiles:
+            raise Error("Нет такого профиля. Список — cxs list")
+        return name
+
+    def add(self, name, device, save):
+        check_name(name)
+        if save and not self.current:
+            raise Error("Нет текущего входа. Используй cxs add имя")
+        if not save and name == self.active:
+            raise Error("Для обновления активного профиля выполни codex login и cxs save " + name)
+        if not save:
+            print(f"Вход в профиль {name}. Выбери нужный аккаунт в браузере.", flush=True)
+        auth = self.current if save else login(device, self.vault)
+        for other, value in self.profiles.items():
+            if identity(value) == identity(auth) and other != name:
+                raise Error(f"Этот аккаунт уже сохранён как {other}. Выбери другой в браузере.")
+            if other == name and identity(value) != identity(auth):
+                raise Error("Это имя уже занято другим аккаунтом.")
+        self.profiles[name] = auth
+        self.commit()
+        print(f"Сохранён {name}. Переключиться — cxs {name}")
+
+    def switch(self, name):
+        if name == "next":
+            names = list(self.profiles)
+            if not names or (self.active and len(names) == 1):
+                raise Error("Добавь ещё один аккаунт — cxs add имя")
+            name = names[(names.index(self.active) + 1) % len(names)] if self.active else names[0]
+        elif name == "back":
+            if self.previous not in self.profiles:
+                raise Error("Предыдущего профиля нет.")
+            name = self.previous
+        name = self.resolve(name)
+        if name != self.active:
+            self.commit(name)
+        print(f"Codex  ·  {name}", flush=True)
+
+    def remove(self, name):
+        name = self.resolve(name)
+        if name == self.active:
+            raise Error("Сначала переключись на другой профиль.")
+        if input(f"Убрать локальный вход {name}? [y/д] ").strip().lower() not in ("y", "д"):
+            return
+        del self.profiles[name]
+        if self.previous == name:
+            self.previous = None
+        self.commit()
+        print(f"Удалён {name}")
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        prog="cxs", description="Смена локального аккаунта Codex. Без аргументов — меню.",
+        epilog="cxs add work  ·  cxs 2  ·  cxs next -r  ·  cxs back  ·  cxs save main")
+    parser.add_argument("action", nargs="?", help="имя, номер или " + ", ".join(COMMANDS[:-1]))
+    parser.add_argument("names", nargs="*", help="имя профиля, для add можно несколько")
+    parser.add_argument("-r", "--resume", action="store_true", help="продолжить последний чат проекта")
+    parser.add_argument("--device", action="store_true", help="вход по коду для add")
+    args = parser.parse_args()
+    action = args.action
+    name = args.names[0] if args.names else None
+    if len(args.names) > 1 and action != "add":
+        parser.error("несколько имён доступны только для add")
+    if args.device and action != "add":
+        parser.error("--device доступен для add")
+    if name and action not in ("add", "save", "use", "remove"):
+        parser.error("лишний аргумент")
+    if args.resume and action in ("list", "names", "save", "add", "remove"):
+        parser.error("-r доступен при переключении")
+    s = Switcher()
+    if not action:
+        s.show()
+        if not sys.stdin.isatty():
+            return
+        choice = input("Номер или имя · + добавить · Enter далее · q выход  › ").strip()
+        if choice == "q":
+            return
+        action = "add" if choice == "+" else choice or "next"
+    if action in ("add", "save", "use", "remove") and not name:
+        name = input("Имя профиля  › ").strip()
+    if action == "list":
+        s.show()
+    elif action == "names":
+        for key in s.profiles:
+            print(key)
+    elif action in ("add", "save"):
+        names = args.names or [name]
+        for profile in names:
+            check_name(profile)
+        if len(set(names)) != len(names):
+            raise Error("Имена должны быть разными.")
+        for i, profile in enumerate(names):
+            if i:
+                s = Switcher()
+            s.add(profile, args.device, action == "save")
+    elif action == "remove":
+        s.remove(name)
+    else:
+        s.switch(name if action == "use" else action)
+        if args.resume:
+            os.execvp("codex", ["codex", "resume", "--last"])
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Error as exc:
+        sys.exit(f"cxs — {exc}")
+    except OSError as exc:
+        sys.exit(f"cxs — {exc.strerror} ({exc.filename})")
+    except (ValueError, KeyError, TypeError, AttributeError):
+        sys.exit("cxs — проверь формат конфигурации, профилей и auth.json.")
+    except (KeyboardInterrupt, EOFError):
+        sys.exit(130)

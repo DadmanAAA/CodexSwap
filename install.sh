@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+python3 -I -c 'import sys; sys.exit(0 if sys.version_info >= (3,11) else "Нужен Python 3.11+")'
+command -v codex >/dev/null || { echo "Не найден codex" >&2; exit 1; }
+bin="$HOME/.local/bin"
+fishdir="${XDG_CONFIG_HOME:-$HOME/.config}/fish/completions"
+mkdir -p "$bin"
+install -m 755 codex_swap.py "$bin/cxs"
+if command -v fish >/dev/null; then
+    mkdir -p "$fishdir"
+    install -m 644 cxs.fish "$fishdir/cxs.fish"
+fi
+echo "Установлен $bin/cxs"
