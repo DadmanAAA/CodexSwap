@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 import gui
-from test_swap import auth
+from tests.test_swap import auth
 import json
 
 
@@ -34,7 +34,7 @@ class DesktopTest(unittest.TestCase):
         self.addCleanup(self.window.close)
 
     def test_shared_picker(self):
-        from test_chats import fixture
+        from tests.test_chats import fixture
         ids = fixture(self.live.parent)
         w = self.window
         dialog = gui.ChatPicker(w, gui.chats.history(self.live.parent), "")
@@ -90,7 +90,7 @@ class DesktopTest(unittest.TestCase):
         self.assertEqual(w.state.active, "work")
 
     def test_compact_and_sort(self):
-        from test_quota import report
+        from tests.test_quota import report
         w = self.window
         with patch.object(w.settings, "setValue"):
             w.reports = {"home": gui.quota.parse(report(40, 30)),
@@ -144,7 +144,7 @@ class DesktopTest(unittest.TestCase):
                 finish.assert_called_once_with("updated")
 
     def test_usage_view(self):
-        from test_quota import report
+        from tests.test_quota import report
         self.window.reports = {"home": gui.quota.parse(report()), "work": {"error": "offline"}}
         self.window.rows()
         self.window.tick()

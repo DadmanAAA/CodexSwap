@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 
 import quota
-from test_swap import auth
+from tests.test_swap import auth
 from codex_swap import Switcher
 
 

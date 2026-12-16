@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from codex_swap import Error, Switcher, WINDOWS
 import desktop
-from test_swap import auth
+from tests.test_swap import auth
 
 
 class StoreTests(unittest.TestCase):

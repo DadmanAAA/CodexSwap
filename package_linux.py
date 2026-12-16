@@ -10,8 +10,8 @@ def build(path):
     with ZipFile(path, "w", ZIP_DEFLATED) as archive:
         for name in GUI_FILES + ("requirements.txt", "install.sh", "install-gui.sh",
                                  "cxs.fish", "README.md", "README.ru.md", "SECURITY.md",
-                                 "CHANGELOG.md", "preview.png", "preview-en.png"):
-            archive.write(Path(__file__).with_name(name), name)
+                                 "CHANGELOG.md", "docs/preview.png", "docs/preview-en.png"):
+            archive.write(Path(__file__).parent / name, name)
 
 
 if __name__ == "__main__":

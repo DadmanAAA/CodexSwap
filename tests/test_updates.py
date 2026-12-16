@@ -48,7 +48,7 @@ class UpdateTests(unittest.TestCase):
         for name in updates.GUI_FILES:
             if not name.endswith(".py"):
                 continue
-            tree = ast.parse(Path(__file__).with_name(name).read_text(encoding="utf-8"))
+            tree = ast.parse((Path(__file__).resolve().parents[1] / name).read_text(encoding="utf-8"))
             for node in ast.walk(tree):
                 if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "tr":
                     key = node.args[0].value

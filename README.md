@@ -6,7 +6,7 @@
   <p><b>English</b> · <a href="README.ru.md">Русский</a> · <a href="https://github.com/DadmanAAA/CodexSwap/releases/latest">Latest release</a> · <a href="CHANGELOG.md">What's new</a> · <a href="SECURITY.md">Privacy</a></p>
 </div>
 
-![CodexSwap with three example profiles, remaining quotas and a pinned chat](preview-en.png)
+![CodexSwap with three example profiles, remaining quotas and a pinned chat](docs/preview-en.png)
 
 ## Choose your download
 
@@ -103,7 +103,7 @@ The GUI checks the latest stable GitHub Release at startup and every six hours w
 
 - **EN ▾ → Check automatically** toggles background checks. **Check for updates** runs one immediately.
 - In CMD press **V**. In the terminal, use `cxs --check-update` or `cxs --update` and confirm. Reopen after installation.
-- Private releases require [GitHub CLI](https://cli.github.com/) on PATH and `gh auth login` with repository access. Public releases work directly.
+- Public releases download directly without signing in to GitHub.
 - Versions before 1.5 need one manual upgrade. Source checkouts use `git pull` and the installer.
 
 ## Development
