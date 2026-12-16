@@ -147,7 +147,8 @@ def login(device, vault, runner=subprocess.run):
 
 
 class Switcher:
-    def __init__(self):
+    def __init__(self, *, output=None):
+        self.output = output or (lambda *args, **kwargs: None)
         home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").resolve()
         home.mkdir(mode=0o700, parents=True, exist_ok=True)
         config = tomllib.loads((read(home / "config.toml") or b"").decode())
@@ -188,13 +189,13 @@ class Switcher:
                 write(self.path, json.dumps(self.profiles[target]).encode())
 
     def show(self):
-        print("Codex  ·  " + (self.active or ("вход не сохранён" if self.current else "нет входа")))
+        self.output("Codex  ·  " + (self.active or ("вход не сохранён" if self.current else "нет входа")))
         for i, name in enumerate(self.profiles, 1):
-            print(f" {'●' if name == self.active else ' '} {i:>2}  {name}")
+            self.output(f" {'●' if name == self.active else ' '} {i:>2}  {name}")
         if self.current and not self.active:
-            print("Сохранить текущий вход — cxs save имя")
+            self.output("Сохранить текущий вход — cxs save имя")
         if len(self.profiles) < 2:
-            print("Добавить аккаунт — cxs add имя")
+            self.output("Добавить аккаунт — cxs add имя")
 
     def resolve(self, name):
         if name.isdecimal() and 1 <= int(name) <= len(self.profiles):
@@ -210,7 +211,7 @@ class Switcher:
         if not save and name == self.active:
             raise Error("Для обновления активного профиля выполни codex login и cxs save " + name)
         if not save:
-            print(f"Вход в профиль {name}. Выбери нужный аккаунт в браузере.", flush=True)
+            self.output(f"Вход в профиль {name}. Выбери нужный аккаунт в браузере.", flush=True)
         auth = self.current if save else login(device, self.vault, runner)
         for other, value in self.profiles.items():
             if identity(value) == identity(auth) and other != name:
@@ -219,7 +220,7 @@ class Switcher:
                 raise Error("Это имя уже занято другим аккаунтом.")
         self.profiles[name] = auth
         self.commit()
-        print(f"Сохранён {name}. Переключиться — cxs {name}")
+        self.output(f"Сохранён {name}. Переключиться — cxs {name}")
 
     def switch(self, name):
         if name == "next":
@@ -234,7 +235,7 @@ class Switcher:
         name = self.resolve(name)
         if name != self.active:
             self.commit(name)
-        print(f"Codex  ·  {name}", flush=True)
+        self.output(f"Codex  ·  {name}", flush=True)
 
     def remove(self, name, confirmed=False):
         name = self.resolve(name)
@@ -246,7 +247,7 @@ class Switcher:
         if self.previous == name:
             self.previous = None
         self.commit()
-        print(f"Удалён {name}")
+        self.output(f"Удалён {name}")
 
 
 def main():
@@ -274,7 +275,7 @@ def main():
         parser.error("лишний аргумент")
     if args.resume and action in ("list", "names", "save", "add", "remove"):
         parser.error("-r доступен при переключении")
-    s = Switcher()
+    s = Switcher(output=print)
     if not action:
         s.show()
         if not sys.stdin.isatty():
@@ -298,7 +299,7 @@ def main():
             raise Error("Имена должны быть разными.")
         for i, profile in enumerate(names):
             if i:
-                s = Switcher()
+                s = Switcher(output=print)
             s.add(profile, args.device, action == "save")
     elif action == "remove":
         s.remove(name)

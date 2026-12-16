@@ -53,6 +53,23 @@ class DesktopTest(unittest.TestCase):
             w.resume.click()
             run.assert_called_once_with(["codex", "resume", "--last"], cwd=w.project)
 
+    @unittest.skipUnless(gui.WINDOWS, "Windows CLI launcher")
+    def test_windows_login_and_resume(self):
+        root = self.live.parent.parent / "test cli"
+        root.mkdir()
+        (root / "codex.cmd").write_text(
+            '@echo off\nif "%1"=="login" copy /y "%~dp0fake.json" "%CODEX_HOME%\\auth.json" >nul\n'
+            'if "%1"=="resume" echo %2>resumed.txt\n', encoding="ascii")
+        (root / "fake.json").write_text(json.dumps(auth("test")))
+        with patch.dict(os.environ, PATH=str(root) + os.pathsep + os.environ["PATH"]):
+            before = self.live.read_bytes()
+            self.window.state.add("test", False, False, gui.partial(gui.terminal, wait=True))
+            self.assertEqual(self.live.read_bytes(), before)
+            self.assertIn("test", gui.Switcher().profiles)
+            proc = gui.terminal([gui.codex_path(), "resume", "--last"], cwd=root)
+            self.assertEqual(proc.wait(timeout=10), 0)
+            self.assertEqual((root / "resumed.txt").read_text().strip(), "--last")
+
     def test_external_login(self):
         self.live.write_text(json.dumps(auth("unknown")))
         self.window.next.click()

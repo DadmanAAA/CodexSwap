@@ -8,3 +8,4 @@ complete -c cxs -n '__fish_is_first_token' -a 'remove' -d 'Удалить лок
 complete -c cxs -n '__fish_is_first_token; or __fish_seen_subcommand_from use remove' -a '(cxs names)' -d 'Профиль'
 complete -c cxs -s r -l resume -d 'Открыть последний чат проекта'
 complete -c cxs -n '__fish_seen_subcommand_from add' -l device -d 'Вход по коду'
+complete -c cxs -l gui -d 'Открыть окно CodexSwap'
