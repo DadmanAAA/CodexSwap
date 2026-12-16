@@ -193,7 +193,7 @@ $root = $env:CXS_UPDATE_DIR
 $dest = [IO.Path]::GetDirectoryName($env:CXS_CURRENT)
 $installed = @()
 try {
-    $items = @(Get-Content -LiteralPath (Join-Path $root 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json)
+    $items = Get-Content -LiteralPath (Join-Path $root 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     foreach ($item in $items) {
         $src = Join-Path $root $item.name
         $target = Join-Path $dest $item.target
@@ -211,9 +211,10 @@ try {
         $installed += $item
     }
 } catch {
+    [Console]::Error.WriteLine($_.Exception.Message)
     [array]::Reverse($installed)
     foreach ($item in $installed) {
-        [IO.File]::Replace((Join-Path $root ($item.name + '.previous')), (Join-Path $dest $item.target), $null)
+        [IO.File]::Replace((Join-Path $root ($item.name + '.previous')), (Join-Path $dest $item.target), (Join-Path $root ($item.name + '.failed')))
     }
     if ($env:CXS_RESTART -eq '1') {
         Add-Type -AssemblyName System.Windows.Forms
@@ -226,7 +227,7 @@ if ($env:CXS_RESTART -eq '1') { Start-Process -FilePath $env:CXS_CURRENT }
 """
 
 
-def windows_install(stage, exe, bundle, restart):
+def windows_install(stage, exe, bundle, restart, *, stderr=subprocess.DEVNULL):
     names = WIN_FILES if bundle else (EXE,)
     manifest = []
     for name in names:
@@ -242,7 +243,7 @@ def windows_install(stage, exe, bundle, restart):
                CXS_RESTART=str(int(restart)), CXS_FAILED=tr("Update failed. Close all copies and try again."))
     return subprocess.Popen([str(powershell), "-NoProfile", "-NonInteractive", "-Command", WINDOWS_REPLACE],
                             env=env, cwd=exe.parent, creationflags=subprocess.CREATE_NO_WINDOW,
-                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=stderr)
 
 
 def install(release, restart=False):

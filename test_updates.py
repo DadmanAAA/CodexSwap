@@ -4,6 +4,7 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -139,7 +140,9 @@ class UpdateTests(unittest.TestCase):
             for name in names:
                 (folder / name).write_bytes(b"before")
                 (stage / (name if bundle else updates.EXE)).write_bytes(b"after")
-            process = updates.windows_install(stage, folder / names[0], bundle, False)
-            self.assertEqual(process.wait(timeout=35), 0)
+            process = updates.windows_install(stage, folder / names[0], bundle, False,
+                                              stderr=subprocess.PIPE)
+            _, error = process.communicate(timeout=35)
+            self.assertEqual(process.returncode, 0, error)
             for name in names:
                 self.assertEqual((folder / name).read_bytes(), b"after")
