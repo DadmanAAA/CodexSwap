@@ -1,5 +1,6 @@
 """CodexSwap desktop client."""
 from functools import partial
+from languages import tr
 from html import escape
 import os
 from pathlib import Path
@@ -7,6 +8,8 @@ import shutil
 import subprocess
 import sys
 import time
+import languages
+import updates
 import quota
 import desktop
 import shared_chats as chats
@@ -57,7 +60,7 @@ def terminal(cmd, *, cwd, env=None, wait=False):
                 cmd = [app, *flags, *cmd]
                 break
         else:
-            raise Error("Установи Konsole, Kitty, Alacritty, GNOME Terminal или xterm.")
+            raise Error(tr("Install Konsole, Kitty, Alacritty, GNOME Terminal or xterm."))
     if wait:
         return subprocess.run(cmd, **options)
     return subprocess.Popen(cmd, **options)
@@ -76,7 +79,7 @@ class Login(QThread):
         except Error as exc:
             self.done.emit(str(exc))
         except Exception:
-            self.done.emit("Не удалось выполнить вход. Проверь Codex CLI и права на папку.")
+            self.done.emit(tr("Sign-in failed. Check Codex CLI and folder permissions."))
         else:
             self.done.emit("")
 
@@ -116,7 +119,7 @@ def meter(parent, window):
 class ChatPicker(QDialog):
     def __init__(self, parent, items, pinned):
         super().__init__(parent)
-        self.setWindowTitle("Общие чаты")
+        self.setWindowTitle(tr("Shared chats"))
         self.resize(820, 560)
         self.choice = None
         self.setMinimumSize(660, 400)
@@ -124,18 +127,18 @@ class ChatPicker(QDialog):
         box.setContentsMargins(20, 20, 20, 20)
         box.setSpacing(12)
         top = line(box)
-        top.addWidget(label("Общие чаты", "title"))
+        top.addWidget(label(tr("Shared chats"), "title"))
         self.total = label("")
         top.addWidget(self.total)
         top.addStretch()
         self.find = QLineEdit()
-        self.find.setPlaceholderText("Название или папка проекта")
+        self.find.setPlaceholderText(tr("Chat title or project folder"))
         self.find.setClearButtonEnabled(True)
         self.find.setMinimumWidth(275)
         top.addWidget(self.find)
         self.tree = QTreeWidget()
         self.tree.setRootIsDecorated(False)
-        self.tree.setHeaderLabels(["Чат", "Проект", "Последняя активность"])
+        self.tree.setHeaderLabels([tr("Chat"), tr("Project"), tr("Last activity")])
         header = self.tree.header()
         header.setStretchLastSection(False)
         header.setSectionResizeMode(0, QHeaderView.Stretch)
@@ -150,18 +153,17 @@ class ChatPicker(QDialog):
             self.tree.addTopLevelItem(row)
             if c.id == pinned:
                 self.tree.setCurrentItem(row)
-        hint = label("Закреплённый чат останется выбранным при смене аккаунта. "
-                     "При продолжении его контекст может быть отправлен через новый аккаунт.")
+        hint = label(tr("Pinned chats stay selected when you switch profiles. Resuming a chat may send its context through the new account."))
         hint.setWordWrap(True)
         box.addWidget(hint)
         actions = line(box)
-        self.auto = button("Снять закрепление", partial(self.finish, "auto"))
+        self.auto = button(tr("Unpin"), partial(self.finish, "auto"))
         self.auto.setEnabled(bool(pinned))
         actions.addWidget(self.auto)
         actions.addStretch()
-        self.pin = button("Закрепить", partial(self.finish, "pin"))
+        self.pin = button(tr("Pin"), partial(self.finish, "pin"))
         actions.addWidget(self.pin)
-        self.start = button("Открыть", partial(self.finish, "open"), "primary")
+        self.start = button(tr("Open"), partial(self.finish, "open"), "primary")
         actions.addWidget(self.start)
         for b in (self.auto, self.pin, self.start):
             b.setAutoDefault(False)
@@ -182,7 +184,7 @@ class ChatPicker(QDialog):
                 visible.append(row)
         if self.tree.currentItem() not in visible:
             self.tree.setCurrentItem(visible[0] if visible else None)
-        self.total.setText(str(len(visible)) if visible else "Нет совпадений")
+        self.total.setText(str(len(visible)) if visible else tr("No matches"))
         self.start.setEnabled(bool(visible))
         self.pin.setEnabled(bool(visible))
 
@@ -194,14 +196,48 @@ class ChatPicker(QDialog):
         self.accept()
 
 
+class UpdateJob(QThread):
+    def __init__(self, release=None, manual=False):
+        super().__init__()
+        self.installing = release is not None
+        self.release = release
+        self.manual = manual
+        self.error = ""
+
+    def run(self):
+        try:
+            if self.installing:
+                updates.install(self.release, restart=True)
+            else:
+                self.release = updates.check()
+        except updates.UpdateError as error:
+            self.error = str(error)
+        except Exception:
+            self.error = tr("Update failed. Close all copies and try again.")
+
+
+def confirm(parent, title, text):
+    box = QMessageBox(QMessageBox.Question, title, text, parent=parent)
+    box.setTextFormat(Qt.PlainText)
+    box.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
+    box.button(QMessageBox.Yes).setText(tr("Yes"))
+    box.button(QMessageBox.No).setText(tr("No"))
+    box.setDefaultButton(QMessageBox.No)
+    return box.exec()
+
+
 class Window(QWidget):
     def __init__(self, *, online=True):
         super().__init__()
         self.online = online
+        self.exiting = None
+        self.release = None
+        self.updater = None
+        self.next_check = time.monotonic() + 6 * 3600
         self.setObjectName("root")
         self.setWindowTitle("CodexSwap")
         self.resize(930, 820)
-        self.setMinimumSize(680, 530)
+        self.setMinimumSize(720 if WINDOWS else 680, 530)
         self.settings = QSettings("CodexSwap", "Desktop")
         self.mode = QComboBox()
         self.mode.addItems(["Codex Desktop", "Codex CLI"])
@@ -232,15 +268,27 @@ class Window(QWidget):
         head.addStretch()
         if WINDOWS:
             head.addWidget(self.mode)
+        self.options = button(languages.current.upper() + " ▾", self.preferences, "quiet")
+        self.options.setToolTip(tr("Language and updates"))
+        head.addWidget(self.options)
         self.commands = button(">_ Ctrl K", self.palette, "key")
-        self.commands.setToolTip("Команды и быстрый выбор профиля  ·  Ctrl+K")
-        self.commands.setAccessibleName("Команды")
+        self.commands.setToolTip(tr("Commands and quick profile switch  ·  Ctrl+K"))
+        self.commands.setAccessibleName(tr("Commands"))
         head.addWidget(self.commands)
-        self.reload = button("Обновить", self.refresh, "quiet")
+        self.reload = button(tr("Refresh"), self.refresh, "quiet")
         head.addWidget(self.reload)
-        self.add = button("+  Добавить", self.add_profile, "primary")
+        self.add = button(tr("+  Add"), self.add_profile, "primary")
         head.addWidget(self.add)
 
+        self.update_box = QFrame()
+        self.update_box.setObjectName("selected")
+        offer = QHBoxLayout(self.update_box)
+        self.update_label = label("", "live")
+        offer.addWidget(self.update_label, 1)
+        offer.addWidget(button(tr("Later"), self.update_box.hide, "quiet"))
+        offer.addWidget(button(tr("Update and restart"), self.accept_update, "primary"))
+        self.update_box.hide()
+        layout.addWidget(self.update_box)
         self.banner = Banner(self.settings.value("motion", True, type=bool))
         box = QHBoxLayout(self.banner)
         box.setContentsMargins(23, 16, 20, 17)
@@ -252,9 +300,9 @@ class Window(QWidget):
         left.addWidget(self.active)
         left.addSpacing(7)
         controls = line(left, 8)
-        self.back = button("←  Назад", partial(self.switch, "back"))
-        self.next = button("Следующий  →", partial(self.switch, "next"), "primary")
-        self.save = button("Сохранить вход", partial(self.prompt, True), "primary")
+        self.back = button(tr("←  Back"), partial(self.switch, "back"))
+        self.next = button(tr("Next  →"), partial(self.switch, "next"), "primary")
+        self.save = button(tr("Save login"), partial(self.prompt, True), "primary")
         for item in (self.save, self.back, self.next):
             controls.addWidget(item)
         controls.addStretch()
@@ -271,16 +319,16 @@ class Window(QWidget):
         self.compact = button("≡", self.compact_mode, "key")
         self.compact.setCheckable(True)
         self.compact.setChecked(self.settings.value("compact", False, type=bool))
-        self.compact.setAccessibleName("Компактный список")
-        self.compact.setToolTip("Компактный список  ·  Ctrl+L")
+        self.compact.setAccessibleName(tr("Compact list"))
+        self.compact.setToolTip(tr("Compact list  ·  Ctrl+L"))
         tools.addWidget(self.compact)
-        self.sort_quota = button("По остатку ↓", self.sort_profiles, "key")
+        self.sort_quota = button(tr("Quota ↓"), self.sort_profiles, "key")
         self.sort_quota.setCheckable(True)
-        self.sort_quota.setToolTip("Сначала профили с наибольшим остатком по основным лимитам")
+        self.sort_quota.setToolTip(tr("Show profiles with the most quota left first"))
         tools.addWidget(self.sort_quota)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Поиск    Ctrl+F")
-        self.search.setToolTip("Enter переключает профиль, если найден один результат")
+        self.search.setPlaceholderText(tr("Search    Ctrl+F"))
+        self.search.setToolTip(tr("Press Enter to switch if only one profile matches"))
         self.search.setClearButtonEnabled(True)
         self.search.setFixedWidth(164)
         self.search.textChanged.connect(self.rows)
@@ -292,7 +340,7 @@ class Window(QWidget):
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         layout.addWidget(self.scroll, 1)
         shared = line(layout)
-        self.conversations = button("Общие чаты", self.pick_chat)
+        self.conversations = button(tr("Shared chats"), self.pick_chat)
         shared.addWidget(self.conversations)
         self.chat_info = label("")
         shared.addWidget(self.chat_info, 1)
@@ -305,14 +353,14 @@ class Window(QWidget):
         layout.addWidget(divider)
         bottom = line(layout)
         info = QVBoxLayout()
-        self.caption = label("Папка проекта")
+        self.caption = label(tr("Project folder"))
         info.addWidget(self.caption)
         self.path = label("", "path")
         info.addWidget(self.path)
         bottom.addLayout(info, 1)
-        self.browse = button("Выбрать…", self.choose)
+        self.browse = button(tr("Choose…"), self.choose)
         bottom.addWidget(self.browse)
-        self.resume = button("Продолжить чат", self.launch, "primary")
+        self.resume = button(tr("Resume chat"), self.launch, "primary")
         bottom.addWidget(self.resume)
         self.update_path()
         for key, fn in (("Ctrl+F", self.search.setFocus), ("F5", self.refresh),
@@ -326,6 +374,117 @@ class Window(QWidget):
         self.login_timer.timeout.connect(self.detect_login)
         self.mode.currentIndexChanged.connect(self.change_mode)
         self.refresh()
+        if self.online:
+            QTimer.singleShot(800, self, self.check_updates)
+
+    def preferences(self):
+        menu = QMenu(self)
+        menu.addSection("CodexSwap  " + updates.VERSION)
+        for code, name in (("en", "English"), ("ru", "Русский")):
+            item = menu.addAction(name)
+            item.setCheckable(True)
+            item.setChecked(languages.current == code)
+            item.triggered.connect(lambda checked=False, lang=code: self.change_language(lang))
+        menu.addSeparator()
+        auto = menu.addAction(tr("Check automatically"))
+        auto.setCheckable(True)
+        auto.setChecked(self.settings.value("checkUpdates", True, type=bool))
+        auto.triggered.connect(self.toggle_updates)
+        check = menu.addAction(tr("Check for updates"))
+        check.triggered.connect(lambda: self.check_updates(True))
+        menu.exec(self.options.mapToGlobal(self.options.rect().bottomLeft()))
+        menu.deleteLater()
+
+    def change_language(self, code):
+        if code == languages.current:
+            return
+        try:
+            languages.set_language(code)
+        except OSError:
+            self.notice(tr("Could not save your preference."))
+            return
+        self.request_exit("language")
+
+    def notice(self, text):
+        self.note.setText(text)
+        self.note.setVisible(bool(text))
+
+    def toggle_updates(self, enabled):
+        self.settings.setValue("checkUpdates", enabled)
+        if enabled:
+            self.check_updates(True)
+
+    def check_updates(self, manual=False):
+        if self.exiting or (not manual and (not self.online or not self.settings.value(
+                "checkUpdates", True, type=bool))):
+            return
+        if self.updater:
+            if manual:
+                self.updater.manual = True
+                self.notice(tr("Checking GitHub Releases…"))
+            return
+        self.next_check = time.monotonic() + 6 * 3600
+        if manual:
+            self.notice(tr("Checking GitHub Releases…"))
+        self.updater = UpdateJob(manual=manual)
+        self.updater.finished.connect(self.update_finished)
+        self.updater.start()
+
+    def accept_update(self):
+        if self.updater or not self.release or self.waiting:
+            if self.waiting:
+                self.notice(tr("Finish signing in before updating."))
+            return
+        self.setEnabled(False)
+        self.update_box.hide()
+        self.notice(tr("Downloading and verifying the update…"))
+        self.updater = UpdateJob(release=self.release, manual=True)
+        self.updater.finished.connect(self.update_finished)
+        self.updater.start()
+
+    def update_finished(self):
+        job, self.updater = self.updater, None
+        job.deleteLater()
+        if self.exiting:
+            self.finish_exit()
+            return
+        if job.installing:
+            self.setEnabled(True)
+            if job.error:
+                self.notice(job.error)
+                self.update_box.show()
+            else:
+                self.request_exit("updated")
+            return
+        if job.error:
+            if job.manual:
+                self.notice(job.error)
+            return
+        self.release = job.release
+        if job.manual:
+            self.notice("" if job.release else tr("You have the latest version."))
+        if job.release:
+            self.update_label.setText(tr("CodexSwap {} is available").format(job.release.version))
+            self.update_box.show()
+        else:
+            self.update_box.hide()
+
+    def request_exit(self, reason):
+        self.exiting = reason
+        self.pending = False
+        self.login_timer.stop()
+        self.hide()
+        self.finish_exit()
+
+    def finish_exit(self):
+        if self.reader or self.updater:
+            return
+        if self.exiting == "language" or (self.exiting == "updated" and not WINDOWS):
+            env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")
+            cmd = [sys.executable] if getattr(sys, "frozen", False) else [
+                sys.executable, "-Es", str(Path(__file__).resolve())]
+            subprocess.Popen(cmd, env=env)
+        QApplication.instance().quit()
 
     def switch_match(self):
         if not self.search.text().strip() or not self.state:
@@ -351,20 +510,22 @@ class Window(QWidget):
 
     def palette(self):
         actions = [
-            ("Общие чаты   /   Ctrl+J", self.conversations.click),
-            ("Поиск профиля   /   Ctrl+F", self.search.setFocus),
-            ("Обновить лимиты   /   F5", self.reload.click),
+            (tr("Shared chats   /   Ctrl+J"), self.conversations.click),
+            (tr("Find profile   /   Ctrl+F"), self.search.setFocus),
+            (tr("Refresh limits   /   F5"), self.reload.click),
             (self.resume.text(), self.resume.click),
-            ("Добавить профиль   /   Ctrl+N", self.add.click),
-            ("Исходный порядок" if self.sort_quota.isChecked() else "Сортировать по остатку",
+            (tr("Add profile   /   Ctrl+N"), self.add.click),
+            (tr("Original order") if self.sort_quota.isChecked() else tr("Sort by remaining quota"),
              self.sort_quota.click),
-            ("Полный список   /   Ctrl+L" if self.compact.isChecked() else
-             "Компактный список   /   Ctrl+L", self.compact.click),
-            ("Отключить анимацию" if self.banner.motion else "Включить анимацию",
+            (tr("Full list   /   Ctrl+L") if self.compact.isChecked() else
+             tr("Compact list   /   Ctrl+L"), self.compact.click),
+            (tr("Disable animation") if self.banner.motion else tr("Enable animation"),
              self.toggle_motion),
         ]
+        actions.append((tr("Language and updates"), self.preferences))
+        actions.append((tr("Check for updates"), partial(self.check_updates, True)))
         if self.state and (self.state.active or not self.state.current):
-            actions += [("Переключить  →  " + name, partial(self.switch, name))
+            actions += [(tr("Switch to  →  ") + name, partial(self.switch, name))
                         for name in self.state.profiles if name != self.state.active]
         menu = Palette(self, actions)
         if menu.exec() and menu.selected:
@@ -387,12 +548,9 @@ class Window(QWidget):
         if self.state.current and not self.state.active:
             self.prompt(True)
             return
-        if self.state.current and QMessageBox.question(
-            self, "Добавить аккаунт",
-            "Закрой Codex Desktop. Сохранить текущий вход в зашифрованном хранилище "
-            "и освободить файл входа для нового аккаунта? После запуска войди в приложении. "
-            "Для отмены можно вернуться к сохранённому профилю.",
-            QMessageBox.Yes | QMessageBox.No, QMessageBox.No
+        if self.state.current and confirm(
+            self, tr("Add account"),
+            tr("Close Codex Desktop. Save your current login in encrypted storage and clear the active file for a new sign-in? Sign in when the app opens. To cancel, switch back to your saved profile."),
         ) != QMessageBox.Yes:
             return
         try:
@@ -402,7 +560,7 @@ class Window(QWidget):
             return
         self.waiting = True
         self.login_timer.start(1500)
-        self.refresh("Войди в Codex Desktop. Вернись сюда и сохрани новый вход.")
+        self.refresh(tr("Sign in to Codex Desktop, then return here to save the new login."))
 
     def detect_login(self):
         if self.state and self.state.path.is_file():
@@ -414,6 +572,8 @@ class Window(QWidget):
                 self.refresh()
 
     def tick(self):
+        if time.monotonic() >= self.next_check:
+            self.check_updates()
         for text, epoch in self.clocks:
             if self.compact.isChecked() and text.objectName() == "compactValue":
                 text.setToolTip(quota.reset_text(epoch))
@@ -429,19 +589,23 @@ class Window(QWidget):
             return
         self.reader = Quotas(self.state)
         self.reload.setEnabled(False)
-        self.updated.setText("Загрузка…")
+        self.updated.setText(tr("Loading…"))
         self.reader.finished.connect(self.apply_usage)
         self.reader.start()
 
     def apply_usage(self):
         worker, self.reader = self.reader, None
         self.reload.setEnabled(True)
+        if self.exiting:
+            worker.deleteLater()
+            self.finish_exit()
+            return
         if self.pending:
             self.pending = False
             self.load_usage()
         else:
             self.reports = worker.reports
-            self.updated.setText("Остаток на " + time.strftime("%H:%M"))
+            self.updated.setText(tr("Quota at ") + time.strftime("%H:%M"))
             self.rows()
         worker.deleteLater()
 
@@ -450,7 +614,7 @@ class Window(QWidget):
         self.path.setToolTip(self.project)
 
     def choose(self):
-        path = QFileDialog.getExistingDirectory(self, "Выбери проект", self.project)
+        path = QFileDialog.getExistingDirectory(self, tr("Choose project"), self.project)
         if path:
             self.project = path
             self.settings.setValue("project", path)
@@ -467,8 +631,8 @@ class Window(QWidget):
             return
         try:
             selected = self.current_chat()
-            text = "Закреплён  ·  " if self.state.pinned_id() else "Последний  ·  "
-            text = text + selected.title if selected else "Выбери общий чат для продолжения"
+            text = tr("Pinned  ·  ") if self.state.pinned_id() else tr("Latest  ·  ")
+            text = text + selected.title if selected else tr("Choose a shared chat to continue")
         except (chats.HistoryError, OSError) as exc:
             text = str(exc)
         self.chat_info.setText(self.chat_info.fontMetrics().elidedText(text, Qt.ElideRight, 435))
@@ -507,7 +671,7 @@ class Window(QWidget):
             try:
                 desktop.check(self.state, closed=False)
                 if Switcher().active != self.state.active:
-                    raise Error("Вход изменился. Проверь выбранный профиль.")
+                    raise Error(tr("Login changed. Check the selected profile."))
                 desktop.open_app(selected)
             except (Error, OSError, chats.HistoryError) as exc:
                 self.refresh(str(exc))
@@ -515,9 +679,9 @@ class Window(QWidget):
         try:
             folder = str(selected.folder()) if selected else self.project
             if not Path(folder).is_dir():
-                raise Error("Выбери существующую папку проекта.")
+                raise Error(tr("Choose an existing project folder."))
             if Switcher().active != self.state.active:
-                raise Error("Аккаунт изменился. Проверь выбранный профиль.")
+                raise Error(tr("Account changed. Check the selected profile."))
             terminal(resume_command(selected), cwd=folder)
         except (Error, OSError, chats.HistoryError) as exc:
             self.refresh(str(exc))
@@ -528,7 +692,7 @@ class Window(QWidget):
         except Error as exc:
             self.state, message = None, str(exc)
         except Exception:
-            self.state, message = None, "Проверь config.toml, auth.json и доступ к профилям."
+            self.state, message = None, tr("Check config.toml, auth.json and profile permissions.")
         s = self.state
         unknown = bool(s and s.current and not s.active)
         active = s.active if s else None
@@ -536,9 +700,9 @@ class Window(QWidget):
         if self.waiting and s and s.current:
             self.waiting = False
             self.login_timer.stop()
-            message = "Вход найден. Нажми «Сохранить вход»." if unknown else "Вход уже есть в списке."
-        self.status.setText("//  ВЫБРАННЫЙ ПРОФИЛЬ" if active else "//  " + self.mode.currentText().upper())
-        name = active or ("Вход не сохранён" if unknown else "Нет активного профиля")
+            message = tr("Login detected. Click Save login.") if unknown else tr("This login is already saved.")
+        self.status.setText(tr("//  SELECTED PROFILE") if active else "//  " + self.mode.currentText().upper())
+        name = active or (tr("Unsaved login") if unknown else tr("No active profile"))
         self.active.setObjectName("activeName" if active else "title")
         self.active.style().unpolish(self.active)
         self.active.style().polish(self.active)
@@ -553,18 +717,18 @@ class Window(QWidget):
         self.back.setEnabled(bool(s and s.previous in s.profiles and s.previous != active))
         self.add.setEnabled(bool(s) and not (is_app and (unknown or self.waiting)))
         self.resume.setEnabled(bool(s) if is_app else bool(active))
-        self.resume.setText("Открыть Codex" if is_app else "Продолжить чат")
+        self.resume.setText(tr("Open Codex") if is_app else tr("Resume chat"))
         self.browse.setVisible(not is_app)
-        self.caption.setText("Приложение Windows" if is_app else "Папка проекта")
+        self.caption.setText(tr("Windows app") if is_app else tr("Project folder"))
         if is_app:
-            self.path.setText("Закрой Codex перед сменой профиля")
-            self.path.setToolTip("После переключения приложение откроется автоматически.")
+            self.path.setText(tr("Close Codex before switching"))
+            self.path.setToolTip(tr("Codex will open automatically after the switch."))
         else:
             self.update_path()
         self.update_chat()
         self.note.setText(message)
         self.note.setVisible(bool(message))
-        self.count.setText(f"Профили   /   {len(s.profiles) if s else 0:02}")
+        self.count.setText(tr("Profiles   /   {:02}").format(len(s.profiles) if s else 0))
         self.reports = {}
         self.rows()
         self.load_usage()
@@ -607,9 +771,9 @@ class Window(QWidget):
                 details.setToolTip(summary)
                 box.addWidget(details)
             if report.get("blocked"):
-                box.addWidget(label("Лимит исчерпан", "notice"))
+                box.addWidget(label(tr("Limit reached"), "notice"))
             elif report.get("resets") and not compact:
-                box.addWidget(label("Сбросы  " + str(report["resets"])))
+                box.addWidget(label(tr("Resets  ") + str(report["resets"])))
             box.addStretch()
             if compact and report.get("windows"):
                 for window in report["windows"]:
@@ -625,17 +789,17 @@ class Window(QWidget):
                     self.clocks.append((value, window["reset"]))
                     box.addWidget(value)
             if name == top and not compact:
-                best = label("↑  Макс. остаток", "tag")
-                best.setToolTip("Наибольший остаток по основным лимитам")
+                best = label(tr("↑  Most left"), "tag")
+                best.setToolTip(tr("Most remaining quota across primary limits"))
                 box.addWidget(best)
             if name == s.active:
-                box.addWidget(label("●  Выбран   ", "live"))
+                box.addWidget(label(tr("●  Selected   "), "live"))
             else:
-                switch = button("Переключить", partial(self.switch, name))
+                switch = button(tr("Switch"), partial(self.switch, name))
                 switch.setEnabled(not s.current or bool(s.active))
                 box.addWidget(switch)
                 more = button("•••", partial(self.menu, name), "quiet")
-                more.setToolTip("Повторный вход или удаление")
+                more.setToolTip(tr("Sign in again or remove"))
                 box.addWidget(more)
             if "error" in report:
                 block.addWidget(label(report["error"], "notice"))
@@ -644,7 +808,7 @@ class Window(QWidget):
                     self.clocks.append(meter(block, window))
             layout.addWidget(row)
         if not layout.count():
-            text = "Профили не найдены" if self.search.text() else "Сохрани текущий вход или добавь аккаунт"
+            text = tr("No matching profiles") if self.search.text() else tr("Save your current login or add an account")
             empty = label(text)
             empty.setAlignment(Qt.AlignCenter)
             layout.addWidget(empty, 1)
@@ -656,13 +820,13 @@ class Window(QWidget):
     def menu(self, name):
         from PySide6.QtGui import QCursor
         menu = QMenu(self)
-        renew = menu.addAction("Войти заново") if not self.desktop_mode() else None
-        remove = menu.addAction("Удалить профиль")
+        renew = menu.addAction(tr("Sign in again")) if not self.desktop_mode() else None
+        remove = menu.addAction(tr("Remove profile"))
         selected = menu.exec(QCursor.pos())
         if renew and selected == renew:
             self.prompt(False, name)
-        elif selected == remove and QMessageBox.question(
-            self, "Удалить профиль", f"Удалить сохранённый вход «{name}» с этого устройства?"
+        elif selected == remove and confirm(
+            self, tr("Remove profile"), tr("Remove the saved login for “{}” from this device?").format(name)
         ) == QMessageBox.Yes:
             self.perform(lambda: self.state.remove(name, confirmed=True))
         menu.deleteLater()
@@ -690,23 +854,23 @@ class Window(QWidget):
         layout = QVBoxLayout(dialog)
         layout.setContentsMargins(22, 22, 22, 22)
         layout.setSpacing(14)
-        title = "Сохранить текущий вход" if save else ("Войти заново" if existing else "Добавить профиль")
+        title = tr("Save current login") if save else (tr("Sign in again") if existing else tr("Add profile"))
         layout.addWidget(label(title, "title"))
         default = "main" if "main" not in self.state.profiles else ""
         field = QLineEdit(existing or (default if save else ""))
         field.setReadOnly(bool(existing))
-        field.setPlaceholderText("Имя профиля, например work")
+        field.setPlaceholderText(tr("Profile name, e.g. work"))
         layout.addWidget(field)
-        device = QCheckBox("Вход по коду устройства")
+        device = QCheckBox(tr("Use a device code"))
         if not save:
             layout.addWidget(device)
-            layout.addWidget(label("Вход откроется в отдельном терминале."))
+            layout.addWidget(label(tr("Sign-in opens in a separate terminal.")))
         buttons = line(layout)
         buttons.addStretch()
-        cancel = button("Отмена", dialog.reject)
+        cancel = button(tr("Cancel"), dialog.reject)
         cancel.setAutoDefault(False)
         buttons.addWidget(cancel)
-        ok = button("Сохранить" if save else "Войти", dialog.accept, "primary")
+        ok = button(tr("Save") if save else tr("Sign in"), dialog.accept, "primary")
         ok.setDefault(True)
         buttons.addWidget(ok)
         if not dialog.exec():
@@ -715,7 +879,7 @@ class Window(QWidget):
         try:
             check_name(name)
             if not existing and name in self.state.profiles:
-                raise Error("Это имя уже занято. Выбери другое.")
+                raise Error(tr("Name already taken. Choose another."))
         except Error as exc:
             self.refresh(str(exc))
             return
@@ -723,7 +887,7 @@ class Window(QWidget):
             self.perform(lambda: self.state.add(name, False, True))
         else:
             self.setEnabled(False)
-            self.note.setText("Заверши вход в терминале. Для отмены нажми там Ctrl+C.")
+            self.note.setText(tr("Finish signing in in the terminal. Press Ctrl+C there to cancel."))
             self.note.show()
             self.worker = Login(self.state, name, device.isChecked())
             self.worker.done.connect(self.finish)
@@ -746,12 +910,10 @@ class Window(QWidget):
         super().hideEvent(event)
 
     def closeEvent(self, event):
-        if self.worker and self.worker.isRunning():
+        if (self.worker and self.worker.isRunning()) or (self.updater and self.updater.installing):
             event.ignore()
-        elif self.reader:
-            self.pending = False
-            self.hide()
-            self.reader.finished.connect(QApplication.instance().quit)
+        elif self.reader or self.updater:
+            self.request_exit("close")
             event.ignore()
         else:
             event.accept()

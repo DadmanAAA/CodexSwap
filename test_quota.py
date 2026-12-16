@@ -25,8 +25,8 @@ class QuotaTests(unittest.TestCase):
         self.assertEqual(r["resets"], 2)
         self.assertEqual([w["remaining"] for w in r["windows"]], [100, 0, 80, 70])
         self.assertEqual(r["windows"][2]["scope"], "Model")
-        self.assertIn("2 ч", quota.reset_text(r["windows"][0]["reset"], 1000))
-        self.assertEqual(quota.period(604800), "Неделя")
+        self.assertIn(quota.tr("{}h {}min").format(2, 0), quota.reset_text(r["windows"][0]["reset"], 1000))
+        self.assertEqual(quota.period(604800), quota.tr("Week"))
 
     def test_choose_by_bottleneck(self):
         records = {"A": quota.parse(report(0, 96)), "B": quota.parse(report(50, 50)),

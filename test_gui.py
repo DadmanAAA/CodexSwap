@@ -56,7 +56,7 @@ class DesktopTest(unittest.TestCase):
         w = self.window
         with patch.object(w.settings, "setValue"):
             w.mode.setCurrentIndex(0)
-            self.assertEqual(w.resume.text(), "Открыть Codex")
+            self.assertEqual(w.resume.text(), gui.tr("Open Codex"))
             self.assertFalse(w.browse.isVisible())
             with patch("desktop.switch_and_open") as switch, patch("gui.terminal") as run:
                 state = w.state
@@ -121,6 +121,28 @@ class DesktopTest(unittest.TestCase):
         w.hide()
         self.assertFalse(w.timer.isActive())
 
+    def test_update_offer(self):
+        from PySide6.QtTest import QTest
+        release = gui.updates.Release("2.0.0", "demo", 1, "a"*64, 42, False)
+        w = self.window
+        with patch("updates.check", return_value=release), patch("updates.install") as install:
+            w.check_updates(True)
+            self.assertTrue(w.updater.wait(3000))
+            QTest.qWait(20)
+            self.assertTrue(w.update_box.isVisible())
+            install.assert_not_called()
+            buttons = w.update_box.findChildren(gui.QPushButton)
+            buttons[0].click()
+            self.assertFalse(w.update_box.isVisible())
+            install.assert_not_called()
+            w.update_box.show()
+            with patch.object(w, "request_exit") as finish:
+                buttons[1].click()
+                self.assertTrue(w.updater.wait(3000))
+                QTest.qWait(20)
+                install.assert_called_once_with(release, restart=True)
+                finish.assert_called_once_with("updated")
+
     def test_usage_view(self):
         from test_quota import report
         self.window.reports = {"home": gui.quota.parse(report()), "work": {"error": "offline"}}
@@ -141,7 +163,7 @@ class DesktopTest(unittest.TestCase):
         self.assertEqual(gui.Switcher().active, "main")
         w.search.setText("hom")
         choices = [item for item in w.scroll.widget().findChildren(gui.QPushButton)
-                   if item.text() == "Переключить"]
+                   if item.text() == gui.tr("Switch")]
         self.assertEqual(len(choices), 1)
         choices[0].click()
         self.assertEqual(gui.Switcher().active, "home")

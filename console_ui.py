@@ -1,5 +1,6 @@
 """Small native Qt widgets for the monochrome desktop interface."""
 from math import cos, sin, tau
+from languages import tr
 
 from PySide6.QtCore import Qt, QPointF, QRectF, QTimer
 from PySide6.QtGui import QPainter, QColor, QPen, QFontDatabase, QPolygonF, QStaticText
@@ -183,7 +184,7 @@ class Segments(QProgressBar):
         self.ink = QColor("#d8d6cb" if (percent or 0)>30 else
                           "#e3b783" if (percent or 0)>10 else "#f38f7c")
         if percent is not None:
-            self.setToolTip(f"Осталось {percent:g}%  ·  Использовано {100-percent:g}%")
+            self.setToolTip(tr("{:g}% remaining  ·  {:g}% used").format(percent, 100 - percent))
 
     def paintEvent(self, event):
         p = QPainter(self)
@@ -197,12 +198,12 @@ class Segments(QProgressBar):
 class Palette(QDialog):
     def __init__(self, parent, actions):
         super().__init__(parent)
-        self.setWindowTitle("Команды")
+        self.setWindowTitle(tr("Commands"))
         self.setFixedSize(490, 400)
         box = QVBoxLayout(self)
         box.setContentsMargins(15,15,15,15)
         self.query = QLineEdit()
-        self.query.setPlaceholderText(">  Найти команду или профиль")
+        self.query.setPlaceholderText(tr(">  Find a command or profile"))
         self.query.setObjectName("command")
         box.addWidget(self.query)
         self.list = QListWidget()

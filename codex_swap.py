@@ -1,6 +1,9 @@
 #!/usr/bin/env -S python3 -Es
 """Local ChatGPT profile switcher for Codex CLI on Linux and Windows."""
 import argparse
+import languages
+import updates
+from languages import tr
 import base64
 import shutil
 import hashlib
@@ -36,13 +39,13 @@ def private(path):
     if not stat.S_ISDIR(s.st_mode) or (not WINDOWS and (
         s.st_uid != os.getuid() or s.st_mode & 0o077
     )):
-        raise Error(f"Нужен личный каталог с правами 700 — {path}")
+        raise Error(tr("A private folder with permissions 700 is required — {}").format(path))
     return path
 
 
 def read(path):
     if path.is_symlink():
-        raise Error(f"Символическая ссылка не поддерживается — {path}")
+        raise Error(tr("Symbolic links are unsupported — {}").format(path))
     try:
         return path.read_bytes()
     except FileNotFoundError:
@@ -71,7 +74,7 @@ def write(path, data):
 @contextmanager
 def lock(path):
     if path.is_symlink():
-        raise Error("Недопустимая ссылка на файл блокировки.")
+        raise Error(tr("Invalid lock file link."))
     fd = os.open(path, getattr(os, "O_NOFOLLOW", 0) | os.O_CREAT | os.O_RDWR, 0o600)
     try:
         try:
@@ -80,7 +83,7 @@ def lock(path):
             else:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
-            raise Error("Файл занят. Повтори команду после завершения операции.")
+            raise Error(tr("File busy. Try again when the operation finishes."))
         yield
     finally:
         os.close(fd)
@@ -94,7 +97,7 @@ def protect(data, decrypt=False):
             return win32crypt.CryptUnprotectData(data, None, None, None, 1)[1]
         return win32crypt.CryptProtectData(data, "CodexSwap", None, None, None, 1)
     except Exception as exc:
-        raise Error("Windows не удалось обработать хранилище профилей.") from exc
+        raise Error(tr("Windows could not access the profile store.")) from exc
 
 
 def codex_path():
@@ -102,7 +105,7 @@ def codex_path():
         path = shutil.which(name)
         if path:
             return os.path.abspath(path)
-    raise Error("Codex CLI не найден. Установи его и проверь PATH.")
+    raise Error(tr("Codex CLI not found. Install it and check PATH."))
 
 
 def identity(auth):
@@ -120,7 +123,7 @@ def identity(auth):
             raise ValueError
         return subject, t["account_id"]
     except (TypeError, KeyError, ValueError, IndexError):
-        raise Error("Нужен действующий формат входа ChatGPT через codex login.")
+        raise Error(tr("Sign in to ChatGPT with codex login first."))
 
 
 COMMANDS = ("list", "add", "save", "use", "next", "back", "remove", "names")
@@ -128,7 +131,7 @@ COMMANDS = ("list", "add", "save", "use", "next", "back", "remove", "names")
 
 def check_name(name):
     if not re.fullmatch(r"[\w][\w.-]{0,39}", name) or name.isdecimal() or name in (*COMMANDS, "q"):
-        raise Error("Выбери имя до 40 символов, например work2. Числа и команды заняты.")
+        raise Error(tr("Pick a name up to 40 characters, like work2. Numbers and commands are reserved."))
 
 
 def login(device, vault, runner=subprocess.run):
@@ -142,7 +145,7 @@ def login(device, vault, runner=subprocess.run):
         result = runner(cmd, env=env, cwd=tmp)
         data = read(Path(tmp) / "auth.json")
         if result.returncode or not data:
-            raise Error("Вход не завершён. Текущий аккаунт сохранён.")
+            raise Error(tr("Sign-in incomplete. Your current login is unchanged."))
         auth = json.loads(data)
         identity(auth)
         return auth
@@ -155,7 +158,7 @@ class Switcher:
         home.mkdir(mode=0o700, parents=True, exist_ok=True)
         config = tomllib.loads((read(home / "config.toml") or b"").decode())
         if config.get("cli_auth_credentials_store", "file") != "file":
-            raise Error('Поддерживается только cli_auth_credentials_store = "file".')
+            raise Error(tr("Only cli_auth_credentials_store = \"file\" is supported."))
         key = hashlib.sha256(os.fsencode(home)).hexdigest()[:20]
         base = Path(os.environ["LOCALAPPDATA"]) if WINDOWS else Path.home() / ".local/share"
         self.vault = private(private(base / "codex-swap") / key)
@@ -177,13 +180,13 @@ class Switcher:
     def commit(self, target=None):
         with lock(self.vault / "lock"), lock(self.path.with_name("auth.json.lock")):
             if read(self.path) != self.raw or read(self.db) != self.snapshot:
-                raise Error("Вход или список изменился. Открой cxs заново.")
+                raise Error(tr("The login or profile list changed. Reopen cxs."))
             # Capture rotated tokens before touching the live file.
             if self.active:
                 self.profiles[self.active] = self.current
             if target:
                 if self.current and not self.active:
-                    raise Error("Сначала сохрани текущий вход — cxs save имя")
+                    raise Error(tr("Save your current login first — cxs save name"))
                 self.previous = self.active
             state = {"profiles": self.profiles, "previous": self.previous}
             write(self.db, protect(json.dumps(state).encode()))
@@ -197,7 +200,7 @@ class Switcher:
         try:
             return str(UUID(raw.decode("ascii")))
         except ValueError:
-            raise chats.HistoryError("Сними закрепление через cds chats --unpin.")
+            raise chats.HistoryError(tr("Unpin the chat with cds chats --unpin."))
 
     def pin_chat(self, chat):
         path = self.vault / "shared-chat"
@@ -217,67 +220,67 @@ class Switcher:
         return {k: self.current if k == self.active else v for k, v in self.profiles.items()}
 
     def show(self):
-        self.output("Выбран профиль  ·  " + (self.active or ("вход не сохранён" if self.current else "нет входа")))
+        self.output(tr("Selected profile  ·  ") + (self.active or (tr("unsaved login") if self.current else tr("signed out"))))
         for i, name in enumerate(self.profiles, 1):
             self.output(f" {'●' if name == self.active else ' '} {i:>2}  {name}")
         if self.current and not self.active:
-            self.output("Сохранить текущий вход — cxs save имя")
+            self.output(tr("Save current login — cxs save name"))
         if len(self.profiles) < 2:
-            self.output("Добавить аккаунт — cxs add имя")
+            self.output(tr("Add an account — cxs add name"))
 
     def resolve(self, name):
         if name.isdecimal() and 1 <= int(name) <= len(self.profiles):
             return list(self.profiles)[int(name) - 1]
         if name not in self.profiles:
-            raise Error("Нет такого профиля. Список — cxs list")
+            raise Error(tr("Unknown profile. Run cxs list to see your profiles."))
         return name
 
     def add(self, name, device, save, runner=subprocess.run):
         check_name(name)
         if name in ("usage", "chats") and name not in self.profiles:
-            raise Error("Это имя занято командой.")
+            raise Error(tr("This name is reserved for a command."))
         if save and not self.current:
-            raise Error("Нет текущего входа. Используй cxs add имя")
+            raise Error(tr("No current login. Run cxs add name"))
         if not save and name == self.active:
-            raise Error("Для обновления активного профиля выполни codex login и cxs save " + name)
+            raise Error(tr("To refresh your active profile, run codex login and cxs save ") + name)
         if not save:
-            self.output(f"Вход в профиль {name}. Выбери нужный аккаунт в браузере.", flush=True)
+            self.output(tr("Signing in to {}. Choose your account in the browser.").format(name), flush=True)
         auth = self.current if save else login(device, self.vault, runner)
         for other, value in self.profiles.items():
             if identity(value) == identity(auth) and other != name:
-                raise Error(f"Этот аккаунт уже сохранён как {other}. Выбери другой в браузере.")
+                raise Error(tr("This account is already saved as {}. Choose another in the browser.").format(other))
             if other == name and identity(value) != identity(auth):
-                raise Error("Это имя уже занято другим аккаунтом.")
+                raise Error(tr("Another account already uses this name."))
         self.profiles[name] = auth
         self.commit()
-        self.output(f"Сохранён {name}. Переключиться — cxs {name}")
+        self.output(tr("Saved {}. To switch, run cxs {}").format(name, name))
 
     def switch(self, name):
         if name == "next":
             names = list(self.profiles)
             if not names or (self.active and len(names) == 1):
-                raise Error("Добавь ещё один аккаунт — cxs add имя")
+                raise Error(tr("Add another account — cxs add name"))
             name = names[(names.index(self.active) + 1) % len(names)] if self.active else names[0]
         elif name == "back":
             if self.previous not in self.profiles:
-                raise Error("Предыдущего профиля нет.")
+                raise Error(tr("No previous profile."))
             name = self.previous
         name = self.resolve(name)
         if name != self.active:
             self.commit(name)
-        self.output(f"Выбран профиль  ·  {name}", flush=True)
+        self.output(tr("Selected profile  ·  {}").format(name), flush=True)
 
     def remove(self, name, confirmed=False):
         name = self.resolve(name)
         if name == self.active:
-            raise Error("Сначала переключись на другой профиль.")
-        if not confirmed and input(f"Убрать локальный вход {name}? [y/д] ").strip().lower() not in ("y", "д"):
+            raise Error(tr("Switch to another profile first."))
+        if not confirmed and input(tr("Remove local login {}? [y/N] ").format(name)).strip().lower() not in ("y", "д"):
             return
         del self.profiles[name]
         if self.previous == name:
             self.previous = None
         self.commit()
-        self.output(f"Удалён {name}")
+        self.output(tr("Removed {}").format(name))
 
 
 def resume_command(chat=None):
@@ -297,13 +300,13 @@ def resume_chat(chat):
 def pick_chat(home, value=None):
     items = chats.history(home)
     if not items:
-        raise Error("Локальные чаты не найдены.")
+        raise Error(tr("No local chats found."))
     if not value:
         for index, c in enumerate(items, 1):
             print(f"{index:>3}  {c.date}  {chats.clean(Path(c.project).name)}  ·  {c.title[:80]}")
         if not sys.stdin.isatty():
             return None
-        value = input("Номер чата или Enter для отмены  › ").strip()
+        value = input(tr("Chat number or Enter to cancel  › ")).strip()
         if not value:
             return None
     return chats.select(items, value)
@@ -311,22 +314,45 @@ def pick_chat(home, value=None):
 
 def main():
     parser = argparse.ArgumentParser(
-        prog="cxs", description="Смена локального аккаунта Codex. Без аргументов — меню.",
+        prog="cxs", description=tr("Switch local Codex profiles. Run without arguments for the menu."),
         epilog="cxs add work  ·  cxs 2  ·  cxs next -r  ·  cxs back  ·  cxs save main")
-    parser.add_argument("action", nargs="?", help="имя, номер, chats, usage или " + ", ".join(COMMANDS[:-1]))
-    parser.add_argument("names", nargs="*", help="имя профиля, для add можно несколько")
-    parser.add_argument("--json", action="store_true", help="вывод usage в JSON")
+    parser.add_argument("action", nargs="?", help=tr("name, number, chats, usage or ") + ", ".join(COMMANDS[:-1]))
+    parser.add_argument("names", nargs="*", help=tr("profile name, multiple names supported for add"))
+    parser.add_argument("--json", action="store_true", help=tr("print usage as JSON"))
     pin = parser.add_mutually_exclusive_group()
-    pin.add_argument("--pin", action="store_true", help="закрепить общий чат для всех профилей")
-    pin.add_argument("--unpin", action="store_true", help="снять закрепление общего чата")
-    parser.add_argument("--chat", metavar="ID", help="открыть общий чат по номеру или UUID")
-    parser.add_argument("--continue-chat", action="store_true", help="продолжить чат без смены профиля")
-    parser.add_argument("--gui", action="store_true", help="открыть окно CodexSwap")
-    parser.add_argument("-r", "--resume", action="store_true", help="продолжить последний чат проекта")
-    parser.add_argument("--device", action="store_true", help="вход по коду для add")
+    pin.add_argument("--pin", action="store_true", help=tr("pin a shared chat across all profiles"))
+    pin.add_argument("--unpin", action="store_true", help=tr("unpin the shared chat"))
+    parser.add_argument("--chat", metavar="ID", help=tr("open a shared chat by number or UUID"))
+    parser.add_argument("--continue-chat", action="store_true", help=tr("resume without switching profiles"))
+    parser.add_argument("--gui", action="store_true", help=tr("open the CodexSwap window"))
+    parser.add_argument("-r", "--resume", action="store_true", help=tr("resume the latest project chat"))
+    parser.add_argument("--device", action="store_true", help=tr("use a device code for add"))
+    parser.add_argument("--version", action="version", version="CodexSwap " + updates.VERSION)
+    special = parser.add_mutually_exclusive_group()
+    special.add_argument("--language", choices=("en", "ru"), help=tr("set the interface language"))
+    special.add_argument("--check-update", action="store_true", help=tr("check for a new stable release"))
+    special.add_argument("--update", action="store_true", help=tr("offer to install the latest release"))
     args = parser.parse_args()
+    if args.language:
+        languages.set_language(args.language)
+        print(tr("Language saved."))
+        return
+    if args.check_update or args.update:
+        if args.action:
+            parser.error(tr("Use this option on its own."))
+        print(tr("Checking GitHub Releases…"), flush=True)
+        release = updates.check()
+        if not release:
+            print(tr("You have the latest version."))
+            return
+        print(tr("CodexSwap {} is available").format(release.version))
+        if args.update and input(tr("Install this update? [y/N] ")).strip().casefold() in ("y", "д"):
+            print(tr("Downloading and verifying the update…"), flush=True)
+            updates.install(release)
+            print(tr("Update prepared. Reopen CodexSwap after installation."))
+        return
     if (args.pin or args.unpin) and args.action != "chats":
-        parser.error("--pin и --unpin доступны для chats")
+        parser.error(tr("--pin and --unpin require chats"))
     if args.continue_chat:
         resume_chat(Switcher().preferred_chat(Path.cwd()))
         return
@@ -334,35 +360,35 @@ def main():
         if WINDOWS:
             gui = Path(sys.executable).with_name("CodexSwap.exe")
             if not gui.is_file():
-                raise Error("Помести CodexSwap.exe рядом с cxs.exe.")
+                raise Error(tr("Place CodexSwap.exe next to cxs.exe."))
             subprocess.Popen([str(gui)])
             return
         gui = Path.home() / ".local/bin/codex-swap"
         if not gui.is_file():
-            raise Error("Сначала выполни ./install-gui.sh")
+            raise Error(tr("Run ./install-gui.sh first"))
         os.execv(gui, [str(gui)])
     action = args.action
     name = args.names[0] if args.names else None
     if args.json and action != "usage":
-        parser.error("--json доступен для usage")
+        parser.error(tr("--json requires usage"))
     if len(args.names) > 1 and action != "add":
-        parser.error("несколько имён доступны только для add")
+        parser.error(tr("only add accepts multiple names"))
     if args.device and action != "add":
-        parser.error("--device доступен для add")
+        parser.error(tr("--device requires add"))
     if name and action not in ("add", "save", "use", "remove", "usage", "chats"):
-        parser.error("лишний аргумент")
+        parser.error(tr("unexpected argument"))
     if (args.resume or args.chat) and action in ("list", "names", "save", "add", "remove", "usage", "chats"):
-        parser.error("-r доступен при переключении")
+        parser.error(tr("-r requires a profile switch"))
     s = Switcher(output=print)
     if action == "chats" or (args.chat and not action):
         if args.unpin:
             s.pin_chat(None)
-            print("Закрепление снято.")
+            print(tr("Chat unpinned."))
             return
         selected = pick_chat(s.path.parent, name or args.chat)
         if selected and args.pin:
             s.pin_chat(selected)
-            print("Закреплён общий чат — " + selected.title)
+            print(tr("Pinned shared chat — ") + selected.title)
         elif selected:
             resume_chat(selected)
         return
@@ -377,26 +403,26 @@ def main():
             print(json.dumps(reports, ensure_ascii=False))
             return
         if not reports:
-            raise Error("Нет профилей. Сначала сохрани текущий вход.")
-        print("Остаток лимитов  ·  время сброса")
+            raise Error(tr("No profiles. Save your current login first."))
+        print(tr("Remaining quota  ·  reset time"))
         for key, report in reports.items():
             print(f"\n{'●' if key == s.active else ' '} {key}  {quota.summary(report)}")
             for line in quota.lines(report):
                 print("    " + line)
         top = quota.best(reports)
         if len(reports) > 1 and top:
-            print(f"\nНаибольший остаток по основным лимитам — {top}")
+            print(tr("\nMost remaining quota — {}").format(top))
         return
     if not action:
         s.show()
         if not sys.stdin.isatty():
             return
-        choice = input("Номер или имя · + добавить · Enter далее · q выход  › ").strip()
+        choice = input(tr("Number or name · + add · Enter next · q quit  › ")).strip()
         if choice == "q":
             return
         action = "add" if choice == "+" else choice or "next"
     if action in ("add", "save", "use", "remove") and not name:
-        name = input("Имя профиля  › ").strip()
+        name = input(tr("Profile name  › ")).strip()
     if action == "list":
         s.show()
     elif action == "names":
@@ -407,7 +433,7 @@ def main():
         for profile in names:
             check_name(profile)
         if len(set(names)) != len(names):
-            raise Error("Имена должны быть разными.")
+            raise Error(tr("Names must be unique."))
         for i, profile in enumerate(names):
             if i:
                 s = Switcher(output=print)
@@ -437,11 +463,11 @@ if __name__ == "__main__":
                 stream.reconfigure(encoding="utf-8")
     try:
         main()
-    except (Error, chats.HistoryError) as exc:
+    except (Error, chats.HistoryError, updates.UpdateError) as exc:
         sys.exit(f"cxs — {exc}")
     except OSError as exc:
         sys.exit(f"cxs — {exc.strerror} ({exc.filename})")
     except (ValueError, KeyError, TypeError, AttributeError):
-        sys.exit("cxs — проверь формат конфигурации, профилей и auth.json.")
+        sys.exit(tr("cxs — check the format of config, profiles and auth.json."))
     except (KeyboardInterrupt, EOFError):
         sys.exit(130)

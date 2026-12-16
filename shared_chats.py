@@ -1,5 +1,6 @@
 """Read local Codex chat metadata without touching transcripts or ownership fields."""
 from contextlib import closing
+from languages import tr
 from dataclasses import dataclass
 from datetime import datetime
 import os
@@ -27,7 +28,7 @@ class Chat:
     def folder(self):
         path = Path(self.project)
         if not path.is_absolute() or not path.is_dir():
-            raise HistoryError("Папка чата недоступна на этом компьютере.")
+            raise HistoryError(tr("Chat folder unavailable on this computer."))
         return path
 
 
@@ -41,7 +42,7 @@ def history(home):
             db.execute("PRAGMA trusted_schema = OFF")
             fields = {r[1] for r in db.execute("PRAGMA table_info(threads)")}
             if not {"id", "cwd", "title", "updated_at", "archived"} <= fields:
-                raise HistoryError("Формат локальной истории Codex не поддерживается.")
+                raise HistoryError(tr("Unsupported local history format."))
             def col(key):
                 return key if key in fields else "NULL"
 
@@ -71,7 +72,7 @@ def history(home):
                     continue
             return chats
     except sqlite3.Error as exc:
-        raise HistoryError("Не удалось прочитать список чатов. Закрой Codex и повтори.") from exc
+        raise HistoryError(tr("Could not read chats. Close Codex and try again.")) from exc
 
 
 def latest(home, project=None):
@@ -88,4 +89,4 @@ def select(chats, value):
     for chat in chats:
         if chat.id == value:
             return chat
-    raise HistoryError("Чат не найден. Обнови список общих чатов.")
+    raise HistoryError(tr("Chat not found. Refresh shared chats."))

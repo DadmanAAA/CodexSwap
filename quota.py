@@ -1,5 +1,6 @@
 """Read-only, per-profile Codex quota snapshots. Never refresh or persist tokens."""
 from concurrent.futures import ThreadPoolExecutor
+from languages import tr
 from contextlib import closing
 from datetime import datetime
 import http.client
@@ -10,26 +11,26 @@ import time
 
 def period(seconds):
     if not seconds:
-        return "Лимит"
+        return tr("Limit")
     if seconds == 604800:
-        return "Неделя"
-    for unit, name in ((86400, "д"), (3600, "ч"), (60, "мин"), (1, "с")):
+        return tr("Week")
+    for unit, name in ((86400, tr("d")), (3600, tr("h")), (60, tr("min")), (1, tr("s"))):
         if seconds % unit == 0:
             return f"{seconds // unit} {name}"
 
 
 def reset_text(epoch, now=None):
     if not epoch:
-        return "время неизвестно"
+        return tr("reset time unknown")
     seconds = epoch - (time.time() if now is None else now)
     if seconds <= 0:
-        return "обнови данные"
+        return tr("refresh required")
     minutes = max(1, int((seconds + 59) // 60))
     hours, minutes = divmod(minutes, 60)
     days, hours = divmod(hours, 24)
-    wait = f"{days} д {hours} ч" if days else (
-        f"{hours} ч {minutes} мин" if hours else f"{minutes} мин")
-    return f"{datetime.fromtimestamp(epoch):%d.%m %H:%M}  ·  через {wait}"
+    wait = tr("{}d {}h").format(days, hours) if days else (
+        tr("{}h {}min").format(hours, minutes) if hours else tr("{}min").format(minutes))
+    return tr("{:%d.%m %H:%M}  ·  in {}").format(datetime.fromtimestamp(epoch), wait)
 
 
 def _text(value):
@@ -44,7 +45,7 @@ def parse(data):
     now = int(time.time())
     main = data.get("rate_limit")
     if not isinstance(main, dict):
-        return {"error": "Нет данных о лимитах"}
+        return {"error": tr("No quota data")}
     credits = data.get("rate_limit_reset_credits")
     result = {
         "plan": _text(data.get("plan_type")).capitalize(),
@@ -52,12 +53,12 @@ def parse(data):
         "resets": _integer(credits.get("available_count")) if isinstance(credits, dict) else None,
         "windows": [], "checked": now,
     }
-    groups = [("", main), ("Ревью", data.get("code_review_rate_limit"))]
+    groups = [("", main), (tr("Review"), data.get("code_review_rate_limit"))]
     extras = data.get("additional_rate_limits")
     if isinstance(extras, list):
         for entry in extras[:32]:
             if isinstance(entry, dict):
-                groups.append((_text(entry.get("limit_name")) or "Модель", entry.get("rate_limit")))
+                groups.append((_text(entry.get("limit_name")) or tr("Model"), entry.get("rate_limit")))
     for scope, limits in groups:
         if not isinstance(limits, dict):
             continue
@@ -79,7 +80,7 @@ def parse(data):
                     "reset": reset,
                 })
     if not result["windows"] and not result["blocked"]:
-        return {"error": "Нет данных о лимитах"}
+        return {"error": tr("No quota data")}
     return result
 
 
@@ -95,17 +96,17 @@ def fetch(auth):
             })
             response = conn.getresponse()
             if response.status != 200:
-                return {"error": {401: "Нужен повторный вход", 403: "Нет доступа",
-                                  429: "Слишком много запросов"}.get(
-                                      response.status, f"Ошибка HTTP {response.status}")}
+                return {"error": {401: tr("Sign-in required"), 403: tr("Access denied"),
+                                  429: tr("Too many requests")}.get(
+                                      response.status, tr("HTTP error {}").format(response.status))}
             data = json.loads(response.read(1024 * 1024))
             if data.get("account_id") not in (None, tokens["account_id"]):
-                return {"error": "Ответ от другого аккаунта"}
+                return {"error": tr("Account mismatch")}
             return parse(data)
     except (OSError, http.client.HTTPException):
-        return {"error": "Не удалось связаться с ChatGPT"}
+        return {"error": tr("Could not reach ChatGPT")}
     except (ValueError, TypeError, AttributeError, RecursionError):
-        return {"error": "Не удалось прочитать ответ"}
+        return {"error": tr("Could not read the response")}
 
 
 def snapshots(profiles):
@@ -132,9 +133,9 @@ def best(reports):
 def summary(report):
     fields = [report.get("plan")]
     if report.get("blocked"):
-        fields.append("Лимит исчерпан")
+        fields.append(tr("Limit reached"))
     if report.get("resets") is not None:
-        fields.append(f"Сбросов доступно — {report['resets']}")
+        fields.append(tr("Resets available — {}").format(report['resets']))
     return "  ·  ".join(filter(None, fields))
 
 
@@ -146,7 +147,7 @@ def lines(report):
         name = f"{w['scope']} {w['period']}".strip()
         left = w["remaining"]
         if left is None:
-            bar = "нет процента"
+            bar = tr("no percentage")
         else:
             blocks = round(left / 10)
             bar = f"[{'█' * blocks}{'░' * (10 - blocks)}] {left:g}%"
