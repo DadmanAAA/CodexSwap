@@ -250,17 +250,33 @@ class Switcher:
         self.output(f"Удалён {name}")
 
 
+def resume_chat():
+    if WINDOWS:
+        sys.exit(subprocess.run([codex_path(), "resume", "--last"]).returncode)
+    os.execvp("codex", ["codex", "resume", "--last"])
+
+
 def main():
     parser = argparse.ArgumentParser(
         prog="cxs", description="Смена локального аккаунта Codex. Без аргументов — меню.",
         epilog="cxs add work  ·  cxs 2  ·  cxs next -r  ·  cxs back  ·  cxs save main")
     parser.add_argument("action", nargs="?", help="имя, номер или " + ", ".join(COMMANDS[:-1]))
     parser.add_argument("names", nargs="*", help="имя профиля, для add можно несколько")
+    parser.add_argument("--continue-chat", action="store_true", help="продолжить чат без смены профиля")
     parser.add_argument("--gui", action="store_true", help="открыть окно CodexSwap")
     parser.add_argument("-r", "--resume", action="store_true", help="продолжить последний чат проекта")
     parser.add_argument("--device", action="store_true", help="вход по коду для add")
     args = parser.parse_args()
+    if args.continue_chat:
+        resume_chat()
+        return
     if args.gui:
+        if WINDOWS:
+            gui = Path(sys.executable).with_name("CodexSwap.exe")
+            if not gui.is_file():
+                raise Error("Помести CodexSwap.exe рядом с cxs.exe.")
+            subprocess.Popen([str(gui)])
+            return
         gui = Path.home() / ".local/bin/codex-swap"
         if not gui.is_file():
             raise Error("Сначала выполни ./install-gui.sh")
@@ -306,10 +322,14 @@ def main():
     else:
         s.switch(name if action == "use" else action)
         if args.resume:
-            os.execvp("codex", ["codex", "resume", "--last"])
+            resume_chat()
 
 
 if __name__ == "__main__":
+    if WINDOWS:
+        for stream in (sys.stdin, sys.stdout, sys.stderr):
+            if stream is not None:
+                stream.reconfigure(encoding="utf-8")
     try:
         main()
     except Error as exc:

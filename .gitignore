@@ -12,3 +12,5 @@
 !/.github/
 !/.github/workflows/
 !/.github/workflows/windows.yml
+!/CodexSwap.cmd
+!/.gitattributes
