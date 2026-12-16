@@ -5,3 +5,10 @@
 !/test_swap.py
 !/cxs.fish
 !/install.sh
+!/gui.py
+!/test_gui.py
+!/install-gui.sh
+!/requirements.txt
+!/.github/
+!/.github/workflows/
+!/.github/workflows/windows.yml

@@ -1,8 +1,8 @@
 #!/usr/bin/env -S python3 -I
-"""Local ChatGPT profile switcher for Codex CLI on Linux."""
+"""Local ChatGPT profile switcher for Codex CLI on Linux and Windows."""
 import argparse
 import base64
-import fcntl
+import shutil
 import hashlib
 import json
 import os
@@ -16,6 +16,14 @@ import tomllib
 from contextlib import contextmanager
 
 
+WINDOWS = os.name == "nt"
+if WINDOWS:
+    import msvcrt
+    import win32crypt
+else:
+    import fcntl
+
+
 class Error(Exception):
     pass
 
@@ -23,7 +31,9 @@ class Error(Exception):
 def private(path):
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     s = path.lstat()
-    if not stat.S_ISDIR(s.st_mode) or s.st_uid != os.getuid() or s.st_mode & 0o077:
+    if not stat.S_ISDIR(s.st_mode) or (not WINDOWS and (
+        s.st_uid != os.getuid() or s.st_mode & 0o077
+    )):
         raise Error(f"Нужен личный каталог с правами 700 — {path}")
     return path
 
@@ -45,6 +55,8 @@ def write(path, data):
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(tmp, path)
+        if WINDOWS:
+            return
         directory = os.open(path.parent, os.O_DIRECTORY)
         try:
             os.fsync(directory)
@@ -56,15 +68,39 @@ def write(path, data):
 
 @contextmanager
 def lock(path):
-    fd = os.open(path, os.O_NOFOLLOW | os.O_CREAT | os.O_RDWR, 0o600)
+    if path.is_symlink():
+        raise Error("Недопустимая ссылка на файл блокировки.")
+    fd = os.open(path, getattr(os, "O_NOFOLLOW", 0) | os.O_CREAT | os.O_RDWR, 0o600)
     try:
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+            if WINDOWS:
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            else:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
             raise Error("Файл занят. Повтори команду после завершения операции.")
         yield
     finally:
         os.close(fd)
+
+
+def protect(data, decrypt=False):
+    if not WINDOWS:
+        return data
+    try:
+        if decrypt:
+            return win32crypt.CryptUnprotectData(data, None, None, None, 1)[1]
+        return win32crypt.CryptProtectData(data, "CodexSwap", None, None, None, 1)
+    except Exception as exc:
+        raise Error("Windows не удалось обработать хранилище профилей.") from exc
+
+
+def codex_path():
+    for name in (("codex.exe", "codex.cmd") if WINDOWS else ("codex",)):
+        path = shutil.which(name)
+        if path:
+            return os.path.abspath(path)
+    raise Error("Codex CLI не найден. Установи его и проверь PATH.")
 
 
 def identity(auth):
@@ -93,15 +129,15 @@ def check_name(name):
         raise Error("Выбери имя до 40 символов, например work2. Числа и команды заняты.")
 
 
-def login(device, vault):
+def login(device, vault, runner=subprocess.run):
     with tempfile.TemporaryDirectory(dir=vault, prefix="login-") as tmp:
-        cmd = ["codex", "login", "-c", 'cli_auth_credentials_store="file"']
+        cmd = [codex_path(), "login"]
         if device:
             cmd.append("--device-auth")
         env = dict(os.environ, CODEX_HOME=tmp)
         for key in ("CODEX_API_KEY", "OPENAI_API_KEY", "CODEX_ACCESS_TOKEN"):
             env.pop(key, None)
-        result = subprocess.run(cmd, env=env, cwd=tmp)
+        result = runner(cmd, env=env, cwd=tmp)
         data = read(Path(tmp) / "auth.json")
         if result.returncode or not data:
             raise Error("Вход не завершён. Текущий аккаунт сохранён.")
@@ -118,13 +154,14 @@ class Switcher:
         if config.get("cli_auth_credentials_store", "file") != "file":
             raise Error('Поддерживается только cli_auth_credentials_store = "file".')
         key = hashlib.sha256(os.fsencode(home)).hexdigest()[:20]
-        self.vault = private(private(Path.home() / ".local/share/codex-swap") / key)
-        self.db = self.vault / "profiles.json"
+        base = Path(os.environ["LOCALAPPDATA"]) if WINDOWS else Path.home() / ".local/share"
+        self.vault = private(private(base / "codex-swap") / key)
+        self.db = self.vault / ("profiles.dpapi" if WINDOWS else "profiles.json")
         self.path = home / "auth.json"
         self.raw = read(self.path)
         self.current = json.loads(self.raw) if self.raw is not None else None
         self.snapshot = read(self.db)
-        state = json.loads(self.snapshot) if self.snapshot is not None else {"profiles": {}}
+        state = json.loads(protect(self.snapshot, decrypt=True)) if self.snapshot is not None else {"profiles": {}}
         self.profiles = state["profiles"]
         self.previous = state.get("previous")
         self.active = None
@@ -146,7 +183,7 @@ class Switcher:
                     raise Error("Сначала сохрани текущий вход — cxs save имя")
                 self.previous = self.active
             state = {"profiles": self.profiles, "previous": self.previous}
-            write(self.db, json.dumps(state).encode())
+            write(self.db, protect(json.dumps(state).encode()))
             if target:
                 write(self.path, json.dumps(self.profiles[target]).encode())
 
@@ -166,7 +203,7 @@ class Switcher:
             raise Error("Нет такого профиля. Список — cxs list")
         return name
 
-    def add(self, name, device, save):
+    def add(self, name, device, save, runner=subprocess.run):
         check_name(name)
         if save and not self.current:
             raise Error("Нет текущего входа. Используй cxs add имя")
@@ -174,7 +211,7 @@ class Switcher:
             raise Error("Для обновления активного профиля выполни codex login и cxs save " + name)
         if not save:
             print(f"Вход в профиль {name}. Выбери нужный аккаунт в браузере.", flush=True)
-        auth = self.current if save else login(device, self.vault)
+        auth = self.current if save else login(device, self.vault, runner)
         for other, value in self.profiles.items():
             if identity(value) == identity(auth) and other != name:
                 raise Error(f"Этот аккаунт уже сохранён как {other}. Выбери другой в браузере.")
@@ -199,11 +236,11 @@ class Switcher:
             self.commit(name)
         print(f"Codex  ·  {name}", flush=True)
 
-    def remove(self, name):
+    def remove(self, name, confirmed=False):
         name = self.resolve(name)
         if name == self.active:
             raise Error("Сначала переключись на другой профиль.")
-        if input(f"Убрать локальный вход {name}? [y/д] ").strip().lower() not in ("y", "д"):
+        if not confirmed and input(f"Убрать локальный вход {name}? [y/д] ").strip().lower() not in ("y", "д"):
             return
         del self.profiles[name]
         if self.previous == name:
@@ -218,9 +255,15 @@ def main():
         epilog="cxs add work  ·  cxs 2  ·  cxs next -r  ·  cxs back  ·  cxs save main")
     parser.add_argument("action", nargs="?", help="имя, номер или " + ", ".join(COMMANDS[:-1]))
     parser.add_argument("names", nargs="*", help="имя профиля, для add можно несколько")
+    parser.add_argument("--gui", action="store_true", help="открыть окно CodexSwap")
     parser.add_argument("-r", "--resume", action="store_true", help="продолжить последний чат проекта")
     parser.add_argument("--device", action="store_true", help="вход по коду для add")
     args = parser.parse_args()
+    if args.gui:
+        gui = Path.home() / ".local/bin/codex-swap"
+        if not gui.is_file():
+            raise Error("Сначала выполни ./install-gui.sh")
+        os.execv(gui, [str(gui)])
     action = args.action
     name = args.names[0] if args.names else None
     if len(args.names) > 1 and action != "add":

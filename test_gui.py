@@ -1,0 +1,66 @@
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+import gui
+from test_swap import auth
+import json
+
+
+class DesktopTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = gui.application()
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        home = Path(tmp.name)
+        env = patch.dict(os.environ, HOME=tmp.name, LOCALAPPDATA=tmp.name,
+                         CODEX_HOME=str(home / "live"))
+        env.start()
+        self.addCleanup(env.stop)
+        self.live = home / "live/auth.json"
+        self.live.parent.mkdir()
+        for name in ("work", "home", "main"):
+            self.live.write_text(json.dumps(auth(name)))
+            gui.Switcher().add(name, False, True)
+        self.window = gui.Window()
+        self.window.show()
+        self.app.processEvents()
+        self.addCleanup(self.window.close)
+
+    def test_controls(self):
+        w = self.window
+        self.assertEqual(w.state.active, "main")
+        if gui.WINDOWS:
+            self.assertNotIn(b"dummy-refresh", w.state.db.read_bytes())
+        w.next.click()
+        self.assertEqual(gui.Switcher().active, "work")
+        w.back.click()
+        self.assertEqual(gui.Switcher().active, "main")
+        w.search.setText("hom")
+        choices = [item for item in w.scroll.widget().findChildren(gui.QPushButton)
+                   if item.text() == "Переключить"]
+        self.assertEqual(len(choices), 1)
+        choices[0].click()
+        self.assertEqual(gui.Switcher().active, "home")
+        w.project = str(self.live.parent)
+        with patch("gui.terminal") as run, patch("gui.codex_path", return_value="codex"):
+            w.resume.click()
+            run.assert_called_once_with(["codex", "resume", "--last"], cwd=w.project)
+
+    def test_external_login(self):
+        self.live.write_text(json.dumps(auth("unknown")))
+        self.window.next.click()
+        self.assertTrue(self.window.save.isVisible())
+        self.assertFalse(self.window.resume.isEnabled())
+        self.assertEqual(json.loads(self.live.read_bytes()), auth("unknown"))
+        self.assertTrue(self.window.note.isVisible())
+
+
+if __name__ == "__main__":
+    unittest.main()
