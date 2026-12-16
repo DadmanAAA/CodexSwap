@@ -161,9 +161,9 @@ cxs add acc2 acc3 acc4 acc5 acc6
 В приватном репозитории выбери Actions → Windows → Run workflow. Сценарий на Windows x64 проверяет переключение профилей и поиск, собирает приложение с помощью PyInstaller и запускает готовый EXE в тестовом режиме. Результат доступен как артефакт CodexSwap-Windows-x64. Для локальной сборки в Windows с Python 3.13 x64 в отдельном виртуальном окружении выполни
 
 ```powershell
-python -m pip install -r requirements.txt pyinstaller==6.16.0
+python -m pip install -r requirements.txt pyinstaller==6.16.0 Pillow
 python -m unittest -v test_gui test_quota test_desktop test_chats
-python -m PyInstaller --clean --noconfirm --onefile --windowed --name CodexSwap gui.py
-python -m PyInstaller --clean --noconfirm --onefile --console --name cxs codex_swap.py
+python -m PyInstaller --clean --noconfirm --onefile --windowed --icon codex-swap.png --add-data "codex-swap.png:." --name CodexSwap gui.py
+python -m PyInstaller --clean --noconfirm --onefile --console --icon codex-swap.png --name cxs codex_swap.py
 Copy-Item CodexSwap.cmd dist
 ```

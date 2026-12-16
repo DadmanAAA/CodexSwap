@@ -12,14 +12,14 @@ import desktop
 import shared_chats as chats
 
 from PySide6.QtCore import Qt, QSettings, QThread, Signal, QTimer
-from PySide6.QtGui import QFont, QShortcut, QKeySequence
+from PySide6.QtGui import QFont, QShortcut, QKeySequence, QIcon
 from PySide6.QtWidgets import (
     QApplication, QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QLineEdit,
     QWidget, QScrollArea, QFileDialog, QMenu, QMessageBox, QCheckBox, QFrame, QProgressBar, QComboBox, QTreeWidget, QTreeWidgetItem, QHeaderView,
 )
 from codex_swap import Error, Switcher, WINDOWS, resume_command, check_name
 
-from console_ui import Banner, Mark, Palette, Segments, style
+from console_ui import Banner, Palette, Segments, style
 
 
 def label(text, style="muted"):
@@ -220,7 +220,11 @@ class Window(QWidget):
         layout.setContentsMargins(26, 22, 26, 20)
         layout.setSpacing(13)
         head = line(layout, 8)
-        head.addWidget(Mark())
+        mark = QLabel()
+        mark.setFixedSize(32, 32)
+        mark.setPixmap(self.windowIcon().pixmap(32, 32))
+        mark.setAccessibleName("CodexSwap")
+        head.addWidget(mark)
         wordmark = label("CODEX", "brand")
         wordmark.setTextFormat(Qt.RichText)
         wordmark.setText('CODEX<span style="color:#898882">.SWAP</span>')
@@ -755,6 +759,9 @@ class Window(QWidget):
 
 def application():
     app = QApplication([])
+    app.setApplicationName("CodexSwap")
+    app.setDesktopFileName("codex-swap")
+    app.setWindowIcon(QIcon(str(Path(__file__).with_name("codex-swap.png"))))
     app.setStyle("Fusion")
     app.setFont(QFont("Segoe UI" if WINDOWS else "Inter"))
     app.setStyleSheet(style())
@@ -767,5 +774,5 @@ if __name__ == "__main__":
     window.show()
     if "--smoke-test" in sys.argv:
         app.processEvents()
-        sys.exit(0 if window.state is not None and window.isVisible() else 1)
+        sys.exit(0 if window.state is not None and window.isVisible() and not window.windowIcon().pixmap(32).isNull() else 1)
     sys.exit(app.exec())

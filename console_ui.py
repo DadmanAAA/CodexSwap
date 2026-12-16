@@ -69,21 +69,6 @@ QToolTip { color:#efeee9; background:#1b1b1a; border:1px solid #484743; padding:
 """.replace("MONOSPACE", family)
 
 
-class Mark(QFrame):
-    def __init__(self):
-        super().__init__()
-        self.setFixedSize(28, 26)
-
-    def paintEvent(self, event):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor("#f5f4ee"))
-        for x in (0, 10):
-            p.drawPolygon(QPolygonF([QPointF(x+a, b) for a,b in
-                                     [(1,13),(10,4),(17,4),(8,13),(17,22),(10,22)]]))
-
-
 class Banner(QFrame):
     """Text follows two crossing paths. Only short, user-triggered redraws."""
     def __init__(self, motion):
