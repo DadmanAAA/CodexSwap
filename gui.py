@@ -465,7 +465,7 @@ class Window(QWidget):
         elif self.reader:
             self.pending = False
             self.hide()
-            self.reader.finished.connect(self.close)
+            self.reader.finished.connect(QApplication.instance().quit)
             event.ignore()
         else:
             event.accept()
