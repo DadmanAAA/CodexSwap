@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QApplication, QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QLineEdit,
     QWidget, QScrollArea, QFileDialog, QMenu, QMessageBox, QCheckBox, QFrame,
 )
-from codex_swap import Error, Switcher, WINDOWS, codex_path, check_name
+from codex_swap import Error, Switcher, WINDOWS, resume_command, check_name
 
 STYLE = """
 * { color:#e9eaf4; font-size:14px; }
@@ -207,7 +207,7 @@ class Window(QWidget):
                 raise Error("Выбери существующую папку проекта.")
             if Switcher().active != self.state.active:
                 raise Error("Аккаунт изменился. Проверь выбранный профиль.")
-            terminal([codex_path(), "resume", "--last"], cwd=self.project)
+            terminal(resume_command(), cwd=self.project)
         except (Error, OSError) as exc:
             self.refresh(str(exc))
 
@@ -221,7 +221,7 @@ class Window(QWidget):
         s = self.state
         unknown = bool(s and s.current and not s.active)
         active = s.active if s else None
-        self.status.setText("●  Активный профиль" if active else "Codex CLI")
+        self.status.setText("●  Выбранный профиль" if active else "Codex CLI")
         name = active or ("Вход не сохранён" if unknown else "Нет активного профиля")
         self.active.setText(self.active.fontMetrics().elidedText(name, Qt.ElideRight, 305))
         self.active.setToolTip(name)
@@ -262,7 +262,7 @@ class Window(QWidget):
             title.setToolTip(name)
             box.addWidget(title, 1)
             if name == s.active:
-                box.addWidget(label("●  Активен   ", "live"))
+                box.addWidget(label("●  Выбран   ", "live"))
             else:
                 switch = button("Переключить", partial(self.switch, name))
                 switch.setEnabled(not s.current or bool(s.active))

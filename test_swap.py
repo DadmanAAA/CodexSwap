@@ -41,7 +41,7 @@ if sys.argv[1] == "login":
     if os.environ.get("DEVICE"):
         assert "--device-auth" in sys.argv
 else:
-    assert sys.argv[1:] == ["resume", "--last"]
+    assert sys.argv[1:] == ["--no-daemon", "resume", "--last"]
     assert home == Path.home() / "live"
     (home / "resumed").write_text(str(Path.cwd()))
 """)

@@ -189,7 +189,7 @@ class Switcher:
                 write(self.path, json.dumps(self.profiles[target]).encode())
 
     def show(self):
-        self.output("Codex  ·  " + (self.active or ("вход не сохранён" if self.current else "нет входа")))
+        self.output("Выбран профиль  ·  " + (self.active or ("вход не сохранён" if self.current else "нет входа")))
         for i, name in enumerate(self.profiles, 1):
             self.output(f" {'●' if name == self.active else ' '} {i:>2}  {name}")
         if self.current and not self.active:
@@ -235,7 +235,7 @@ class Switcher:
         name = self.resolve(name)
         if name != self.active:
             self.commit(name)
-        self.output(f"Codex  ·  {name}", flush=True)
+        self.output(f"Выбран профиль  ·  {name}", flush=True)
 
     def remove(self, name, confirmed=False):
         name = self.resolve(name)
@@ -250,10 +250,16 @@ class Switcher:
         self.output(f"Удалён {name}")
 
 
+def resume_command():
+    # The shared server may still hold the login from before the profile switch.
+    return [codex_path(), "--no-daemon", "resume", "--last"]
+
+
 def resume_chat():
+    cmd = resume_command()
     if WINDOWS:
-        sys.exit(subprocess.run([codex_path(), "resume", "--last"]).returncode)
-    os.execvp("codex", ["codex", "resume", "--last"])
+        sys.exit(subprocess.run(cmd).returncode)
+    os.execv(cmd[0], cmd)
 
 
 def main():
