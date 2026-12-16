@@ -26,13 +26,15 @@ echo    [5] Продолжить последний чат      [6] Сменит
 echo.
 echo    [A] Добавить через браузер        [S] Сохранить вход
 echo    [D] Добавить по коду устройства   [R] Удалить профиль
+echo    [U] Остаток лимитов и время сброса
 echo    [G] Открыть окно CodexSwap        [Q] Выход
 echo    ----------------------------------------------------------
 echo    Папка проекта
 cd
 echo.
-choice /n /c 123456ASDRGQ /m "   Выбери действие  > "
-if errorlevel 12 goto done
+choice /n /c 123456ASDRGUQ /m "   Выбери действие  > "
+if errorlevel 13 goto done
+if errorlevel 12 goto usage
 if errorlevel 11 goto gui
 if errorlevel 10 goto remove
 if errorlevel 9 goto device
@@ -81,6 +83,11 @@ goto result
 :remove
 "%tool%" remove
 goto result
+:usage
+cls
+"%tool%" usage
+pause
+goto menu
 :gui
 "%tool%" --gui
 :result

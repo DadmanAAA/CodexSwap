@@ -28,10 +28,19 @@ class DesktopTest(unittest.TestCase):
         for name in ("work", "home", "main"):
             self.live.write_text(json.dumps(auth(name)))
             gui.Switcher().add(name, False, True)
-        self.window = gui.Window()
+        self.window = gui.Window(online=False)
         self.window.show()
         self.app.processEvents()
         self.addCleanup(self.window.close)
+
+    def test_usage_view(self):
+        from test_quota import report
+        self.window.reports = {"home": gui.quota.parse(report()), "work": {"error": "offline"}}
+        self.window.rows()
+        self.window.tick()
+        panel = self.window.scroll.widget()
+        self.assertEqual([b.value() for b in panel.findChildren(gui.QProgressBar)], [800, 700])
+        self.assertIn("offline", [t.text() for t in panel.findChildren(gui.QLabel)])
 
     def test_controls(self):
         w = self.window

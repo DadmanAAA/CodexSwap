@@ -1,4 +1,4 @@
-#!/usr/bin/env -S python3 -I
+#!/usr/bin/env -S python3 -Es
 """Local ChatGPT profile switcher for Codex CLI on Linux and Windows."""
 import argparse
 import base64
@@ -188,6 +188,10 @@ class Switcher:
             if target:
                 write(self.path, json.dumps(self.profiles[target]).encode())
 
+    def credentials(self):
+        # The live file may have rotated since this account was saved.
+        return {k: self.current if k == self.active else v for k, v in self.profiles.items()}
+
     def show(self):
         self.output("Выбран профиль  ·  " + (self.active or ("вход не сохранён" if self.current else "нет входа")))
         for i, name in enumerate(self.profiles, 1):
@@ -206,6 +210,8 @@ class Switcher:
 
     def add(self, name, device, save, runner=subprocess.run):
         check_name(name)
+        if name == "usage" and name not in self.profiles:
+            raise Error("Имя usage занято командой.")
         if save and not self.current:
             raise Error("Нет текущего входа. Используй cxs add имя")
         if not save and name == self.active:
@@ -266,8 +272,9 @@ def main():
     parser = argparse.ArgumentParser(
         prog="cxs", description="Смена локального аккаунта Codex. Без аргументов — меню.",
         epilog="cxs add work  ·  cxs 2  ·  cxs next -r  ·  cxs back  ·  cxs save main")
-    parser.add_argument("action", nargs="?", help="имя, номер или " + ", ".join(COMMANDS[:-1]))
+    parser.add_argument("action", nargs="?", help="имя, номер, usage или " + ", ".join(COMMANDS[:-1]))
     parser.add_argument("names", nargs="*", help="имя профиля, для add можно несколько")
+    parser.add_argument("--json", action="store_true", help="вывод usage в JSON")
     parser.add_argument("--continue-chat", action="store_true", help="продолжить чат без смены профиля")
     parser.add_argument("--gui", action="store_true", help="открыть окно CodexSwap")
     parser.add_argument("-r", "--resume", action="store_true", help="продолжить последний чат проекта")
@@ -289,15 +296,38 @@ def main():
         os.execv(gui, [str(gui)])
     action = args.action
     name = args.names[0] if args.names else None
+    if args.json and action != "usage":
+        parser.error("--json доступен для usage")
     if len(args.names) > 1 and action != "add":
         parser.error("несколько имён доступны только для add")
     if args.device and action != "add":
         parser.error("--device доступен для add")
-    if name and action not in ("add", "save", "use", "remove"):
+    if name and action not in ("add", "save", "use", "remove", "usage"):
         parser.error("лишний аргумент")
-    if args.resume and action in ("list", "names", "save", "add", "remove"):
+    if args.resume and action in ("list", "names", "save", "add", "remove", "usage"):
         parser.error("-r доступен при переключении")
     s = Switcher(output=print)
+    if action == "usage":
+        import quota
+        profiles = s.credentials()
+        if name:
+            key = s.resolve(name)
+            profiles = {key: profiles[key]}
+        reports = quota.snapshots(profiles)
+        if args.json:
+            print(json.dumps(reports, ensure_ascii=False))
+            return
+        if not reports:
+            raise Error("Нет профилей. Сначала сохрани текущий вход.")
+        print("Остаток лимитов  ·  время сброса")
+        for key, report in reports.items():
+            print(f"\n{'●' if key == s.active else ' '} {key}  {quota.summary(report)}")
+            for line in quota.lines(report):
+                print("    " + line)
+        top = quota.best(reports)
+        if len(reports) > 1 and top:
+            print(f"\nНаибольший остаток по основным лимитам — {top}")
+        return
     if not action:
         s.show()
         if not sys.stdin.isatty():

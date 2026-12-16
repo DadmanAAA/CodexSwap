@@ -5,12 +5,14 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import time
+import quota
 
-from PySide6.QtCore import Qt, QSettings, QThread, Signal
+from PySide6.QtCore import Qt, QSettings, QThread, Signal, QTimer
 from PySide6.QtGui import QFont, QShortcut, QKeySequence
 from PySide6.QtWidgets import (
     QApplication, QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QLineEdit,
-    QWidget, QScrollArea, QFileDialog, QMenu, QMessageBox, QCheckBox, QFrame,
+    QWidget, QScrollArea, QFileDialog, QMenu, QMessageBox, QCheckBox, QFrame, QProgressBar,
 )
 from codex_swap import Error, Switcher, WINDOWS, resume_command, check_name
 
@@ -112,15 +114,58 @@ class Login(QThread):
             self.done.emit("")
 
 
-class Window(QWidget):
-    def __init__(self):
+class Quotas(QThread):
+    def __init__(self, state):
         super().__init__()
+        self.profiles = state.credentials()
+        self.reports = {}
+
+    def run(self):
+        self.reports = quota.snapshots(self.profiles)
+
+
+def meter(parent, window):
+    row = line(parent, 12)
+    text = label((window["scope"] + " " + window["period"]).strip())
+    text.setToolTip(text.text())
+    text.setText(text.fontMetrics().elidedText(text.text(), Qt.ElideRight, 88))
+    text.setFixedWidth(88)
+    row.addWidget(text)
+    left = window["remaining"]
+    bar = QProgressBar()
+    bar.setTextVisible(False)
+    bar.setFixedHeight(8)
+    bar.setRange(0, 1000)
+    bar.setValue(round((left or 0) * 10))
+    color = "#7addbe" if (left or 0) > 30 else "#fac181" if (left or 0) > 10 else "#ff8e9b"
+    bar.setStyleSheet("QProgressBar {background:#333749; border:0; border-radius:4px;}"
+                      "QProgressBar::chunk {background:" + color + ";border-radius:4px;}")
+    row.addWidget(bar, 1)
+    amount = label("—" if left is None else f"{left:g}%", "name")
+    amount.setFixedWidth(70)
+    amount.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+    amount.setStyleSheet("color:" + color)
+    row.addWidget(amount)
+    reset = label(quota.reset_text(window["reset"]))
+    reset.setMinimumWidth(222)
+    row.addWidget(reset)
+    return reset, window["reset"]
+
+
+class Window(QWidget):
+    def __init__(self, *, online=True):
+        super().__init__()
+        self.online = online
         self.setObjectName("root")
         self.setWindowTitle("CodexSwap")
-        self.resize(760, 680)
+        self.resize(810, 720)
         self.setMinimumSize(680, 530)
         self.settings = QSettings("CodexSwap", "Desktop")
         self.project = self.settings.value("project", str(Path.cwd()))
+        self.reader = None
+        self.reports = {}
+        self.clocks = []
+        self.pending = False
         self.worker = None
         self.state = None
         layout = QVBoxLayout(self)
@@ -133,7 +178,8 @@ class Window(QWidget):
         head.addWidget(mark)
         head.addWidget(label("CodexSwap", "brand"))
         head.addStretch()
-        head.addWidget(button("Обновить", self.refresh, "quiet"))
+        self.reload = button("Обновить", self.refresh, "quiet")
+        head.addWidget(self.reload)
         self.add = button("＋  Добавить", self.prompt, "primary")
         head.addWidget(self.add)
 
@@ -157,6 +203,8 @@ class Window(QWidget):
         tools = line(layout)
         self.count = label("", "title")
         tools.addWidget(self.count)
+        self.updated = label("")
+        tools.addWidget(self.updated)
         tools.addStretch()
         self.search = QLineEdit()
         self.search.setPlaceholderText("Поиск профиля    Ctrl+F")
@@ -188,7 +236,39 @@ class Window(QWidget):
         for key, fn in (("Ctrl+F", self.search.setFocus), ("F5", self.refresh),
                         ("Ctrl+N", self.add.click)):
             QShortcut(QKeySequence(key), self, activated=fn)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.tick)
+        self.timer.start(30000)
         self.refresh()
+
+    def tick(self):
+        for text, epoch in self.clocks:
+            text.setText(quota.reset_text(epoch))
+
+    def load_usage(self):
+        if self.reader:
+            self.pending = True
+            return
+        if not self.online or not self.state or not self.state.profiles:
+            self.updated.clear()
+            return
+        self.reader = Quotas(self.state)
+        self.reload.setEnabled(False)
+        self.updated.setText("Загружаю лимиты…")
+        self.reader.finished.connect(self.apply_usage)
+        self.reader.start()
+
+    def apply_usage(self):
+        worker, self.reader = self.reader, None
+        self.reload.setEnabled(True)
+        if self.pending:
+            self.pending = False
+            self.load_usage()
+        else:
+            self.reports = worker.reports
+            self.updated.setText("Остаток на " + time.strftime("%H:%M"))
+            self.rows()
+        worker.deleteLater()
 
     def update_path(self):
         self.path.setText(self.path.fontMetrics().elidedText(self.project, Qt.ElideMiddle, 295))
@@ -235,9 +315,14 @@ class Window(QWidget):
         self.note.setText(message)
         self.note.setVisible(bool(message))
         self.count.setText(f"Профили   {len(s.profiles) if s else 0}")
+        self.reports = {}
         self.rows()
+        self.load_usage()
 
     def rows(self):
+        self.clocks = []
+        position = self.scroll.verticalScrollBar().value()
+        top = quota.best(self.reports) if len(self.reports) > 1 else None
         panel = QWidget()
         layout = QVBoxLayout(panel)
         layout.setContentsMargins(0, 0, 8, 0)
@@ -249,8 +334,10 @@ class Window(QWidget):
                 continue
             row = QFrame()
             row.setObjectName("row")
-            box = QHBoxLayout(row)
-            box.setContentsMargins(14, 11, 12, 11)
+            block = QVBoxLayout(row)
+            block.setContentsMargins(15, 11, 15, 13)
+            block.setSpacing(8)
+            box = line(block)
             box.setSpacing(13)
             avatar = label(name[:2].upper(), "name")
             avatar.setAlignment(Qt.AlignCenter)
@@ -258,9 +345,18 @@ class Window(QWidget):
             avatar.setStyleSheet(f"background:{colors[i % len(colors)]}; color:#191825; border-radius:19px;")
             box.addWidget(avatar)
             title = label(name, "name")
-            title.setText(title.fontMetrics().elidedText(name, Qt.ElideRight, 310))
+            title.setText(title.fontMetrics().elidedText(name, Qt.ElideRight, 186))
             title.setToolTip(name)
-            box.addWidget(title, 1)
+            info = QVBoxLayout()
+            info.setSpacing(2)
+            info.addWidget(title)
+            report = self.reports.get(name, {})
+            summary = quota.summary(report)
+            if summary:
+                info.addWidget(label(summary))
+            box.addLayout(info, 1)
+            if name == top:
+                box.addWidget(label("Больше всего осталось", "live"))
             if name == s.active:
                 box.addWidget(label("●  Выбран   ", "live"))
             else:
@@ -270,6 +366,10 @@ class Window(QWidget):
                 more = button("•••", partial(self.menu, name), "quiet")
                 more.setToolTip("Повторный вход или удаление")
                 box.addWidget(more)
+            if "error" in report:
+                block.addWidget(label(report["error"], "notice"))
+            for window in report.get("windows", []):
+                self.clocks.append(meter(block, window))
             layout.addWidget(row)
         if not layout.count():
             text = "Профили не найдены" if self.search.text() else "Сохрани текущий вход или добавь аккаунт"
@@ -279,6 +379,7 @@ class Window(QWidget):
         else:
             layout.addStretch()
         self.scroll.setWidget(panel)
+        self.scroll.verticalScrollBar().setValue(position)
 
     def menu(self, name):
         from PySide6.QtGui import QCursor
@@ -361,6 +462,11 @@ class Window(QWidget):
     def closeEvent(self, event):
         if self.worker and self.worker.isRunning():
             event.ignore()
+        elif self.reader:
+            self.pending = False
+            self.hide()
+            self.reader.finished.connect(self.close)
+            event.ignore()
         else:
             event.accept()
 
@@ -375,7 +481,7 @@ def application():
 
 if __name__ == "__main__":
     app = application()
-    window = Window()
+    window = Window(online="--smoke-test" not in sys.argv)
     window.show()
     if "--smoke-test" in sys.argv:
         app.processEvents()

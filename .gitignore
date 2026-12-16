@@ -14,3 +14,5 @@
 !/.github/workflows/windows.yml
 !/CodexSwap.cmd
 !/.gitattributes
+!/quota.py
+!/test_quota.py
