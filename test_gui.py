@@ -33,6 +33,22 @@ class DesktopTest(unittest.TestCase):
         self.app.processEvents()
         self.addCleanup(self.window.close)
 
+    def test_store_mode(self):
+        w = self.window
+        with patch.object(w.settings, "setValue"):
+            w.mode.setCurrentIndex(0)
+            self.assertEqual(w.resume.text(), "Открыть Codex")
+            self.assertFalse(w.browse.isVisible())
+            with patch("desktop.switch_and_open") as switch, patch("gui.terminal") as run:
+                state = w.state
+                w.next.click()
+                switch.assert_called_once_with(state, "next")
+                run.assert_not_called()
+            with patch("desktop.check"), patch("desktop.open_app") as launch:
+                w.resume.click()
+                launch.assert_called_once()
+            w.mode.setCurrentIndex(1)
+
     def test_usage_view(self):
         from test_quota import report
         self.window.reports = {"home": gui.quota.parse(report()), "work": {"error": "offline"}}

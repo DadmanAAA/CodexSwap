@@ -7,12 +7,13 @@ import subprocess
 import sys
 import time
 import quota
+import desktop
 
 from PySide6.QtCore import Qt, QSettings, QThread, Signal, QTimer
 from PySide6.QtGui import QFont, QShortcut, QKeySequence
 from PySide6.QtWidgets import (
     QApplication, QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QLineEdit,
-    QWidget, QScrollArea, QFileDialog, QMenu, QMessageBox, QCheckBox, QFrame, QProgressBar,
+    QWidget, QScrollArea, QFileDialog, QMenu, QMessageBox, QCheckBox, QFrame, QProgressBar, QComboBox,
 )
 from codex_swap import Error, Switcher, WINDOWS, resume_command, check_name
 
@@ -31,7 +32,7 @@ QLabel { background:transparent; }
 #row { background:#1b1e28; border-radius:12px; }
 #row:hover { background:#202430; }
 #name { font-size:15px; font-weight:600; }
-QPushButton, QLineEdit, QMenu {
+QPushButton, QLineEdit, QMenu, QComboBox {
     border:1px solid #383b4c; background:#272a36; border-radius:9px; padding:9px 14px;
 }
 QPushButton { font-weight:550; }
@@ -45,6 +46,7 @@ QPushButton#quiet:hover { background:#303347; color:white; }
 QLineEdit { background:#191c25; padding:9px 12px; selection-background-color:#785bbd; }
 QLineEdit:focus, QPushButton:focus { border:1px solid #a48deb; }
 QMenu { padding:5px; }
+QComboBox QAbstractItemView {background:#232531; selection-background-color:#504375;}
 QMenu::item { padding:8px 14px; border-radius:5px; }
 QScrollArea { border:none; }
 QScrollBar:vertical { width:7px; background:transparent; }
@@ -161,6 +163,11 @@ class Window(QWidget):
         self.resize(810, 720)
         self.setMinimumSize(680, 530)
         self.settings = QSettings("CodexSwap", "Desktop")
+        self.mode = QComboBox()
+        self.mode.addItems(["Codex Desktop", "Codex CLI"])
+        preferred = self.settings.value("launchMode", "desktop" if desktop.installed() else "cli")
+        self.mode.setCurrentIndex(0 if WINDOWS and preferred == "desktop" else 1)
+        self.waiting = False
         self.project = self.settings.value("project", str(Path.cwd()))
         self.reader = None
         self.reports = {}
@@ -178,9 +185,11 @@ class Window(QWidget):
         head.addWidget(mark)
         head.addWidget(label("CodexSwap", "brand"))
         head.addStretch()
+        if WINDOWS:
+            head.addWidget(self.mode)
         self.reload = button("Обновить", self.refresh, "quiet")
         head.addWidget(self.reload)
-        self.add = button("＋  Добавить", self.prompt, "primary")
+        self.add = button("＋  Добавить", self.add_profile, "primary")
         head.addWidget(self.add)
 
         hero = QFrame()
@@ -225,11 +234,13 @@ class Window(QWidget):
         layout.addWidget(divider)
         bottom = line(layout)
         info = QVBoxLayout()
-        info.addWidget(label("Папка проекта"))
+        self.caption = label("Папка проекта")
+        info.addWidget(self.caption)
         self.path = label("", "name")
         info.addWidget(self.path)
         bottom.addLayout(info, 1)
-        bottom.addWidget(button("Выбрать…", self.choose))
+        self.browse = button("Выбрать…", self.choose)
+        bottom.addWidget(self.browse)
         self.resume = button("Продолжить чат", self.launch, "primary")
         bottom.addWidget(self.resume)
         self.update_path()
@@ -239,7 +250,52 @@ class Window(QWidget):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
         self.timer.start(30000)
+        self.login_timer = QTimer(self)
+        self.login_timer.timeout.connect(self.detect_login)
+        self.mode.currentIndexChanged.connect(self.change_mode)
         self.refresh()
+
+    def desktop_mode(self):
+        return self.mode.currentIndex() == 0
+
+    def change_mode(self):
+        self.settings.setValue("launchMode", "desktop" if self.desktop_mode() else "cli")
+        self.waiting = False
+        self.login_timer.stop()
+        self.refresh()
+
+    def add_profile(self):
+        if not self.desktop_mode():
+            self.prompt()
+            return
+        if self.state.current and not self.state.active:
+            self.prompt(True)
+            return
+        if self.state.current and QMessageBox.question(
+            self, "Добавить аккаунт",
+            "Закрой Codex Desktop. Сохранить текущий вход в зашифрованном хранилище "
+            "и освободить файл входа для нового аккаунта? После запуска войди в приложении. "
+            "Для отмены можно вернуться к сохранённому профилю.",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No
+        ) != QMessageBox.Yes:
+            return
+        try:
+            desktop.begin_login(self.state)
+        except (Error, OSError) as exc:
+            self.refresh(str(exc))
+            return
+        self.waiting = True
+        self.login_timer.start(1500)
+        self.refresh("Войди в Codex Desktop. Вернись сюда и сохрани новый вход.")
+
+    def detect_login(self):
+        if self.state and self.state.path.is_file():
+            try:
+                fresh = Switcher()
+            except (Error, OSError, ValueError, TypeError, KeyError):
+                return
+            if fresh.current:
+                self.refresh()
 
     def tick(self):
         for text, epoch in self.clocks:
@@ -282,6 +338,15 @@ class Window(QWidget):
             self.update_path()
 
     def launch(self):
+        if self.desktop_mode():
+            try:
+                desktop.check(self.state, closed=False)
+                if Switcher().active != self.state.active:
+                    raise Error("Вход изменился. Проверь выбранный профиль.")
+                desktop.open_app()
+            except (Error, OSError) as exc:
+                self.refresh(str(exc))
+            return
         try:
             if not Path(self.project).is_dir():
                 raise Error("Выбери существующую папку проекта.")
@@ -301,7 +366,12 @@ class Window(QWidget):
         s = self.state
         unknown = bool(s and s.current and not s.active)
         active = s.active if s else None
-        self.status.setText("●  Выбранный профиль" if active else "Codex CLI")
+        is_app = self.desktop_mode()
+        if self.waiting and s and s.current:
+            self.waiting = False
+            self.login_timer.stop()
+            message = "Вход найден. Нажми «Сохранить вход»." if unknown else "Вход уже есть в списке."
+        self.status.setText("●  Выбранный профиль" if active else self.mode.currentText())
         name = active or ("Вход не сохранён" if unknown else "Нет активного профиля")
         self.active.setText(self.active.fontMetrics().elidedText(name, Qt.ElideRight, 305))
         self.active.setToolTip(name)
@@ -310,8 +380,16 @@ class Window(QWidget):
         self.next.setVisible(not unknown)
         self.next.setEnabled(bool(s and len(s.profiles) > int(bool(active))))
         self.back.setEnabled(bool(s and s.previous in s.profiles and s.previous != active))
-        self.add.setEnabled(bool(s))
-        self.resume.setEnabled(bool(active))
+        self.add.setEnabled(bool(s) and not (is_app and (unknown or self.waiting)))
+        self.resume.setEnabled(bool(s) if is_app else bool(active))
+        self.resume.setText("Открыть Codex" if is_app else "Продолжить чат")
+        self.browse.setVisible(not is_app)
+        self.caption.setText("Приложение Windows" if is_app else "Папка проекта")
+        if is_app:
+            self.path.setText("Закрой Codex перед сменой профиля")
+            self.path.setToolTip("После переключения приложение откроется автоматически.")
+        else:
+            self.update_path()
         self.note.setText(message)
         self.note.setVisible(bool(message))
         self.count.setText(f"Профили   {len(s.profiles) if s else 0}")
@@ -384,10 +462,10 @@ class Window(QWidget):
     def menu(self, name):
         from PySide6.QtGui import QCursor
         menu = QMenu(self)
-        renew = menu.addAction("Войти заново")
+        renew = menu.addAction("Войти заново") if not self.desktop_mode() else None
         remove = menu.addAction("Удалить профиль")
         selected = menu.exec(QCursor.pos())
-        if selected == renew:
+        if renew and selected == renew:
             self.prompt(False, name)
         elif selected == remove and QMessageBox.question(
             self, "Удалить профиль", f"Удалить сохранённый вход «{name}» с этого устройства?"
@@ -405,7 +483,10 @@ class Window(QWidget):
             self.refresh()
 
     def switch(self, name):
-        self.perform(lambda: self.state.switch(name))
+        if self.desktop_mode():
+            self.perform(lambda: desktop.switch_and_open(self.state, name))
+        else:
+            self.perform(lambda: self.state.switch(name))
 
     def prompt(self, save=False, existing=""):
         dialog = QDialog(self)
@@ -416,7 +497,8 @@ class Window(QWidget):
         layout.setSpacing(14)
         title = "Сохранить текущий вход" if save else ("Войти заново" if existing else "Добавить профиль")
         layout.addWidget(label(title, "title"))
-        field = QLineEdit(existing or ("main" if save else ""))
+        default = "main" if "main" not in self.state.profiles else ""
+        field = QLineEdit(existing or (default if save else ""))
         field.setReadOnly(bool(existing))
         field.setPlaceholderText("Имя профиля, например work")
         layout.addWidget(field)

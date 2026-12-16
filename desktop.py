@@ -1,0 +1,91 @@
+"""Native Windows Store activation. This module never starts a Codex CLI."""
+import ctypes
+import os
+from pathlib import Path
+
+from codex_swap import Error, WINDOWS, read, write, lock, protect
+import json
+
+FAMILY = "OpenAI.Codex_2p2nqsd0c76g0"
+SHELL_ID = "shell:AppsFolder\\" + FAMILY + "!App"
+
+
+def installed():
+    if not WINDOWS:
+        return False
+    count, size = ctypes.c_uint32(), ctypes.c_uint32()
+    result = ctypes.windll.kernel32.GetPackagesByPackageFamily(
+        FAMILY, ctypes.byref(count), None, ctypes.byref(size), None)
+    return result in (0, 122) and count.value > 0
+
+
+def running():
+    import win32api
+    import win32process
+    import pywintypes
+    kernel = ctypes.windll.kernel32
+    for pid in win32process.EnumProcesses():
+        if not pid:
+            continue
+        try:
+            process = win32api.OpenProcess(0x1000, False, pid)  # Query limited information
+        except pywintypes.error:
+            continue
+        try:
+            family = ctypes.create_unicode_buffer(128)
+            size = ctypes.c_uint32(len(family))
+            result = kernel.GetPackageFamilyName(
+                ctypes.c_void_p(int(process)), ctypes.byref(size), family)
+            if result == 0 and family.value == FAMILY:
+                return True
+        finally:
+            process.Close()
+    return False
+
+
+def check(state, *, closed=True):
+    if not installed():
+        raise Error("Не найден Codex Desktop из Microsoft Store (OpenAI.Codex).")
+    if state.path.parent != (Path.home() / ".codex").resolve():
+        raise Error("Для приложения нужен стандартный каталог Windows %USERPROFILE%\\.codex. Проверь CODEX_HOME.")
+    if closed and running():
+        raise Error("Заверши задачи и полностью закрой Codex Desktop, включая значок в трее. Затем повтори действие.")
+
+
+def open_app():
+    try:
+        os.startfile(SHELL_ID)
+    except OSError as exc:
+        raise Error("Windows не открыла Codex Desktop. Проверь запуск из меню «Пуск».") from exc
+
+
+def switch_and_open(state, name):
+    check(state)
+    state.switch(name)
+    try:
+        open_app()
+    except Error as exc:
+        raise Error("Профиль изменён. " + str(exc)) from exc
+
+
+def begin_login(state):
+    """Start the Store sign-in screen after preserving the current file in the vault."""
+    check(state)
+    if state.current and not state.active:
+        raise Error("Сначала сохрани текущий вход.")
+    if not state.current:
+        open_app()
+        return
+    state.commit()
+    with lock(state.vault / "lock"), lock(state.path.with_name("auth.json.lock")):
+        saved = json.loads(protect(read(state.db), decrypt=True))
+        if (saved["profiles"].get(state.active) != state.current or
+                read(state.path) != state.raw):
+            raise Error("Вход изменился. Нажми «Обновить» и повтори.")
+        state.path.unlink()
+        try:
+            open_app()
+        except Error:
+            if read(state.path) is None:
+                write(state.path, state.raw)
+            raise

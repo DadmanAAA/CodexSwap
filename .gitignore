@@ -16,3 +16,5 @@
 !/.gitattributes
 !/quota.py
 !/test_quota.py
+!/desktop.py
+!/test_desktop.py
