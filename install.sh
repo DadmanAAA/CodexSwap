@@ -7,8 +7,14 @@ bin="$HOME/.local/bin"
 fishdir="${XDG_CONFIG_HOME:-$HOME/.config}/fish/completions"
 mkdir -p "$bin"
 install -m 755 codex_swap.py "$bin/cxs"
+if [ ! -e "$bin/cds" ] && [ ! -L "$bin/cds" ] && ! command -v cds >/dev/null; then
+    ln -s cxs "$bin/cds"
+fi
 if command -v fish >/dev/null; then
     mkdir -p "$fishdir"
     install -m 644 cxs.fish "$fishdir/cxs.fish"
+    if [ "$(readlink "$bin/cds" || true)" = cxs ] && [ ! -e "$fishdir/cds.fish" ] && [ ! -L "$fishdir/cds.fish" ]; then
+        printf '%s\n' 'complete -c cds -w cxs' > "$fishdir/cds.fish"
+    fi
 fi
 echo "Установлен $bin/cxs"
