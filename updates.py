@@ -198,7 +198,15 @@ try {
         $src = Join-Path $root $item.name
         $target = Join-Path $dest $item.target
         $backup = Join-Path $root ($item.name + '.previous')
-        if ((Get-FileHash -LiteralPath $src -Algorithm SHA256).Hash -ne $item.digest) { throw 'Digest' }
+        $sha = [Security.Cryptography.SHA256]::Create()
+        $stream = [IO.File]::OpenRead($src)
+        try {
+            $hash = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '')
+        } finally {
+            $stream.Dispose()
+            $sha.Dispose()
+        }
+        if ($hash -ne $item.digest) { throw 'Digest' }
         for ($i=0; ; $i++) {
             try {
                 [IO.File]::Replace($src, $target, $backup)

@@ -146,3 +146,23 @@ class UpdateTests(unittest.TestCase):
             self.assertEqual(process.returncode, 0, error)
             for name in names:
                 self.assertEqual((folder / name).read_bytes(), b"after")
+
+    @unittest.skipUnless(updates.WINDOWS, "Windows install")
+    def test_windows_rollback_after_corruption(self):
+        stage = self.root / "stage"
+        stage.mkdir()
+        for name in updates.WIN_FILES:
+            (self.root / name).write_bytes(b"before")
+            (stage / name).write_bytes(b"after")
+        launch = subprocess.Popen
+        def tamper(*args, **kwargs):
+            (stage / updates.WIN_FILES[1]).write_bytes(b"corrupted")
+            return launch(*args, **kwargs)
+        with patch("updates.subprocess.Popen", side_effect=tamper):
+            process = updates.windows_install(stage, self.root / updates.EXE, True, False,
+                                              stderr=subprocess.PIPE)
+        _, error = process.communicate(timeout=35)
+        self.assertEqual(process.returncode, 1)
+        self.assertIn(b"Digest", error)
+        for name in updates.WIN_FILES:
+            self.assertEqual((self.root / name).read_bytes(), b"before")
