@@ -8,12 +8,13 @@ import sys
 import time
 import quota
 import desktop
+import shared_chats as chats
 
 from PySide6.QtCore import Qt, QSettings, QThread, Signal, QTimer
 from PySide6.QtGui import QFont, QShortcut, QKeySequence
 from PySide6.QtWidgets import (
     QApplication, QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QLineEdit,
-    QWidget, QScrollArea, QFileDialog, QMenu, QMessageBox, QCheckBox, QFrame, QProgressBar, QComboBox,
+    QWidget, QScrollArea, QFileDialog, QMenu, QMessageBox, QCheckBox, QFrame, QProgressBar, QComboBox, QTreeWidget, QTreeWidgetItem, QHeaderView,
 )
 from codex_swap import Error, Switcher, WINDOWS, resume_command, check_name
 
@@ -47,6 +48,10 @@ QLineEdit { background:#191c25; padding:9px 12px; selection-background-color:#78
 QLineEdit:focus, QPushButton:focus { border:1px solid #a48deb; }
 QMenu { padding:5px; }
 QComboBox QAbstractItemView {background:#232531; selection-background-color:#504375;}
+QTreeWidget { background:#181b24; border:1px solid #343646; border-radius:10px; outline:0; }
+QTreeWidget::item { padding:9px 5px; border-bottom:1px solid #272b38; }
+QTreeWidget::item:selected { background:#453963; color:white; }
+QHeaderView::section { padding:10px; background:#252937; color:#bfc3d6; border:none; }
 QMenu::item { padding:8px 14px; border-radius:5px; }
 QScrollArea { border:none; }
 QScrollBar:vertical { width:7px; background:transparent; }
@@ -154,6 +159,87 @@ def meter(parent, window):
     return reset, window["reset"]
 
 
+class ChatPicker(QDialog):
+    def __init__(self, parent, items, pinned):
+        super().__init__(parent)
+        self.setWindowTitle("Общие чаты")
+        self.resize(820, 560)
+        self.choice = None
+        self.setMinimumSize(660, 400)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(20, 20, 20, 20)
+        box.setSpacing(12)
+        top = line(box)
+        top.addWidget(label("Общие чаты", "title"))
+        self.total = label("")
+        top.addWidget(self.total)
+        top.addStretch()
+        self.find = QLineEdit()
+        self.find.setPlaceholderText("Название или папка проекта")
+        self.find.setClearButtonEnabled(True)
+        self.find.setMinimumWidth(275)
+        top.addWidget(self.find)
+        self.tree = QTreeWidget()
+        self.tree.setRootIsDecorated(False)
+        self.tree.setHeaderLabels(["Чат", "Проект", "Последняя активность"])
+        header = self.tree.header()
+        header.setStretchLastSection(False)
+        header.setSectionResizeMode(0, QHeaderView.Stretch)
+        self.tree.setColumnWidth(1, 145)
+        self.tree.setColumnWidth(2, 200)
+        box.addWidget(self.tree, 1)
+        for c in items:
+            title = ("★  " if c.id == pinned else "") + c.title
+            row = QTreeWidgetItem([title, Path(c.project).name, c.date])
+            row.setData(0, Qt.UserRole, c)
+            row.setToolTip(1, c.project)
+            self.tree.addTopLevelItem(row)
+            if c.id == pinned:
+                self.tree.setCurrentItem(row)
+        hint = label("Закреплённый чат останется выбранным при смене аккаунта. "
+                     "При продолжении его контекст может быть отправлен через новый аккаунт.")
+        hint.setWordWrap(True)
+        box.addWidget(hint)
+        actions = line(box)
+        self.auto = button("Снять закрепление", partial(self.finish, "auto"))
+        self.auto.setEnabled(bool(pinned))
+        actions.addWidget(self.auto)
+        actions.addStretch()
+        self.pin = button("Закрепить", partial(self.finish, "pin"))
+        actions.addWidget(self.pin)
+        self.start = button("Открыть", partial(self.finish, "open"), "primary")
+        actions.addWidget(self.start)
+        for b in (self.auto, self.pin, self.start):
+            b.setAutoDefault(False)
+        self.tree.itemDoubleClicked.connect(lambda *_: self.finish("open"))
+        self.find.textChanged.connect(self.filter)
+        self.find.returnPressed.connect(lambda: self.finish("open"))
+        self.filter("")
+        self.find.setFocus()
+
+    def filter(self, text):
+        visible = []
+        for i in range(self.tree.topLevelItemCount()):
+            row = self.tree.topLevelItem(i)
+            c = row.data(0, Qt.UserRole)
+            hide = text.casefold() not in (c.title + " " + c.project).casefold()
+            row.setHidden(hide)
+            if not hide:
+                visible.append(row)
+        if self.tree.currentItem() not in visible:
+            self.tree.setCurrentItem(visible[0] if visible else None)
+        self.total.setText(str(len(visible)) if visible else "Нет совпадений")
+        self.start.setEnabled(bool(visible))
+        self.pin.setEnabled(bool(visible))
+
+    def finish(self, action):
+        row = self.tree.currentItem()
+        if action != "auto" and (not row or row.isHidden()):
+            return
+        self.choice = action, row.data(0, Qt.UserRole) if action != "auto" else None
+        self.accept()
+
+
 class Window(QWidget):
     def __init__(self, *, online=True):
         super().__init__()
@@ -225,6 +311,11 @@ class Window(QWidget):
         self.scroll.setWidgetResizable(True)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         layout.addWidget(self.scroll, 1)
+        shared = line(layout)
+        self.conversations = button("Общие чаты", self.pick_chat)
+        shared.addWidget(self.conversations)
+        self.chat_info = label("")
+        shared.addWidget(self.chat_info, 1)
         self.note = label("", "notice")
         self.note.setWordWrap(True)
         layout.addWidget(self.note)
@@ -281,7 +372,7 @@ class Window(QWidget):
             return
         try:
             desktop.begin_login(self.state)
-        except (Error, OSError) as exc:
+        except (Error, OSError, chats.HistoryError) as exc:
             self.refresh(str(exc))
             return
         self.waiting = True
@@ -336,24 +427,71 @@ class Window(QWidget):
             self.project = path
             self.settings.setValue("project", path)
             self.update_path()
+            self.update_chat()
 
-    def launch(self):
+    def current_chat(self):
+        return self.state.preferred_chat(None if self.desktop_mode() else self.project)
+
+    def update_chat(self):
+        self.conversations.setEnabled(bool(self.state))
+        if not self.state:
+            self.chat_info.clear()
+            return
+        try:
+            selected = self.current_chat()
+            text = "Закреплён  ·  " if self.state.pinned_id() else "Последний  ·  "
+            text = text + selected.title if selected else "Выбери общий чат для продолжения"
+        except (chats.HistoryError, OSError) as exc:
+            text = str(exc)
+        self.chat_info.setText(self.chat_info.fontMetrics().elidedText(text, Qt.ElideRight, 435))
+        self.chat_info.setToolTip(text)
+
+    def pick_chat(self):
+        try:
+            items = chats.history(self.state.path.parent)
+        except (chats.HistoryError, OSError) as exc:
+            self.refresh(str(exc))
+            return
+        try:
+            pinned = self.state.pinned_id()
+        except chats.HistoryError:
+            pinned = "invalid"
+        dialog = ChatPicker(self, items, pinned)
+        if dialog.exec() and dialog.choice:
+            action, selected = dialog.choice
+            if action == "open":
+                self.launch(selected)
+            else:
+                try:
+                    self.state.pin_chat(selected)
+                    self.update_chat()
+                except OSError as exc:
+                    self.refresh(str(exc))
+        dialog.deleteLater()
+
+    def launch(self, selected=None):
+        try:
+            selected = selected or self.current_chat()
+        except (OSError, chats.HistoryError) as exc:
+            self.refresh(str(exc))
+            return
         if self.desktop_mode():
             try:
                 desktop.check(self.state, closed=False)
                 if Switcher().active != self.state.active:
                     raise Error("Вход изменился. Проверь выбранный профиль.")
-                desktop.open_app()
-            except (Error, OSError) as exc:
+                desktop.open_app(selected)
+            except (Error, OSError, chats.HistoryError) as exc:
                 self.refresh(str(exc))
             return
         try:
-            if not Path(self.project).is_dir():
+            folder = str(selected.folder()) if selected else self.project
+            if not Path(folder).is_dir():
                 raise Error("Выбери существующую папку проекта.")
             if Switcher().active != self.state.active:
                 raise Error("Аккаунт изменился. Проверь выбранный профиль.")
-            terminal(resume_command(), cwd=self.project)
-        except (Error, OSError) as exc:
+            terminal(resume_command(selected), cwd=folder)
+        except (Error, OSError, chats.HistoryError) as exc:
             self.refresh(str(exc))
 
     def refresh(self, message=""):
@@ -390,6 +528,7 @@ class Window(QWidget):
             self.path.setToolTip("После переключения приложение откроется автоматически.")
         else:
             self.update_path()
+        self.update_chat()
         self.note.setText(message)
         self.note.setVisible(bool(message))
         self.count.setText(f"Профили   {len(s.profiles) if s else 0}")
@@ -476,7 +615,7 @@ class Window(QWidget):
     def perform(self, fn):
         try:
             fn()
-        except (Error, OSError) as exc:
+        except (Error, OSError, chats.HistoryError) as exc:
             self.refresh(str(exc))
         else:
             self.search.clear()
@@ -484,7 +623,7 @@ class Window(QWidget):
 
     def switch(self, name):
         if self.desktop_mode():
-            self.perform(lambda: desktop.switch_and_open(self.state, name))
+            self.perform(lambda: desktop.switch_and_open(self.state, name, self.current_chat()))
         else:
             self.perform(lambda: self.state.switch(name))
 

@@ -13,6 +13,8 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+import shared_chats as chats
+from uuid import UUID
 from contextlib import contextmanager
 
 
@@ -188,6 +190,28 @@ class Switcher:
             if target:
                 write(self.path, json.dumps(self.profiles[target]).encode())
 
+    def pinned_id(self):
+        raw = read(self.vault / "shared-chat")
+        if not raw:
+            return ""
+        try:
+            return str(UUID(raw.decode("ascii")))
+        except ValueError:
+            raise chats.HistoryError("Сними закрепление через cds chats --unpin.")
+
+    def pin_chat(self, chat):
+        path = self.vault / "shared-chat"
+        if chat:
+            write(path, chat.id.encode("ascii"))
+        else:
+            path.unlink(missing_ok=True)
+
+    def preferred_chat(self, project=None):
+        pinned = self.pinned_id()
+        if pinned:
+            return chats.select(chats.history(self.path.parent), pinned)
+        return chats.latest(self.path.parent, project)
+
     def credentials(self):
         # The live file may have rotated since this account was saved.
         return {k: self.current if k == self.active else v for k, v in self.profiles.items()}
@@ -210,8 +234,8 @@ class Switcher:
 
     def add(self, name, device, save, runner=subprocess.run):
         check_name(name)
-        if name == "usage" and name not in self.profiles:
-            raise Error("Имя usage занято командой.")
+        if name in ("usage", "chats") and name not in self.profiles:
+            raise Error("Это имя занято командой.")
         if save and not self.current:
             raise Error("Нет текущего входа. Используй cxs add имя")
         if not save and name == self.active:
@@ -256,32 +280,55 @@ class Switcher:
         self.output(f"Удалён {name}")
 
 
-def resume_command():
+def resume_command(chat=None):
     # The shared server may still hold the login from before the profile switch.
-    return [codex_path(), "--no-daemon", "resume", "--last"]
+    return [codex_path(), "--no-daemon", "resume", chat.id if chat else "--last"]
 
 
-def resume_chat():
-    cmd = resume_command()
+def resume_chat(chat):
+    cmd = resume_command(chat)
+    if chat:
+        os.chdir(chat.folder())
     if WINDOWS:
         sys.exit(subprocess.run(cmd).returncode)
     os.execv(cmd[0], cmd)
+
+
+def pick_chat(home, value=None):
+    items = chats.history(home)
+    if not items:
+        raise Error("Локальные чаты не найдены.")
+    if not value:
+        for index, c in enumerate(items, 1):
+            print(f"{index:>3}  {c.date}  {chats.clean(Path(c.project).name)}  ·  {c.title[:80]}")
+        if not sys.stdin.isatty():
+            return None
+        value = input("Номер чата или Enter для отмены  › ").strip()
+        if not value:
+            return None
+    return chats.select(items, value)
 
 
 def main():
     parser = argparse.ArgumentParser(
         prog="cxs", description="Смена локального аккаунта Codex. Без аргументов — меню.",
         epilog="cxs add work  ·  cxs 2  ·  cxs next -r  ·  cxs back  ·  cxs save main")
-    parser.add_argument("action", nargs="?", help="имя, номер, usage или " + ", ".join(COMMANDS[:-1]))
+    parser.add_argument("action", nargs="?", help="имя, номер, chats, usage или " + ", ".join(COMMANDS[:-1]))
     parser.add_argument("names", nargs="*", help="имя профиля, для add можно несколько")
     parser.add_argument("--json", action="store_true", help="вывод usage в JSON")
+    pin = parser.add_mutually_exclusive_group()
+    pin.add_argument("--pin", action="store_true", help="закрепить общий чат для всех профилей")
+    pin.add_argument("--unpin", action="store_true", help="снять закрепление общего чата")
+    parser.add_argument("--chat", metavar="ID", help="открыть общий чат по номеру или UUID")
     parser.add_argument("--continue-chat", action="store_true", help="продолжить чат без смены профиля")
     parser.add_argument("--gui", action="store_true", help="открыть окно CodexSwap")
     parser.add_argument("-r", "--resume", action="store_true", help="продолжить последний чат проекта")
     parser.add_argument("--device", action="store_true", help="вход по коду для add")
     args = parser.parse_args()
+    if (args.pin or args.unpin) and args.action != "chats":
+        parser.error("--pin и --unpin доступны для chats")
     if args.continue_chat:
-        resume_chat()
+        resume_chat(Switcher().preferred_chat(Path.cwd()))
         return
     if args.gui:
         if WINDOWS:
@@ -302,11 +349,23 @@ def main():
         parser.error("несколько имён доступны только для add")
     if args.device and action != "add":
         parser.error("--device доступен для add")
-    if name and action not in ("add", "save", "use", "remove", "usage"):
+    if name and action not in ("add", "save", "use", "remove", "usage", "chats"):
         parser.error("лишний аргумент")
-    if args.resume and action in ("list", "names", "save", "add", "remove", "usage"):
+    if (args.resume or args.chat) and action in ("list", "names", "save", "add", "remove", "usage", "chats"):
         parser.error("-r доступен при переключении")
     s = Switcher(output=print)
+    if action == "chats" or (args.chat and not action):
+        if args.unpin:
+            s.pin_chat(None)
+            print("Закрепление снято.")
+            return
+        selected = pick_chat(s.path.parent, name or args.chat)
+        if selected and args.pin:
+            s.pin_chat(selected)
+            print("Закреплён общий чат — " + selected.title)
+        elif selected:
+            resume_chat(selected)
+        return
     if action == "usage":
         import quota
         profiles = s.credentials()
@@ -356,9 +415,19 @@ def main():
     elif action == "remove":
         s.remove(name)
     else:
+        # Resolve the chat before switching so the new account cannot change the selection.
+        selected = None
+        if args.chat:
+            selected = pick_chat(s.path.parent, args.chat)
+            if selected:
+                selected.folder()
+        elif args.resume:
+            selected = s.preferred_chat(Path.cwd())
+            if selected:
+                selected.folder()
         s.switch(name if action == "use" else action)
-        if args.resume:
-            resume_chat()
+        if args.resume or selected:
+            resume_chat(selected)
 
 
 if __name__ == "__main__":
@@ -368,7 +437,7 @@ if __name__ == "__main__":
                 stream.reconfigure(encoding="utf-8")
     try:
         main()
-    except Error as exc:
+    except (Error, chats.HistoryError) as exc:
         sys.exit(f"cxs — {exc}")
     except OSError as exc:
         sys.exit(f"cxs — {exc.strerror} ({exc.filename})")

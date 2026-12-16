@@ -19,7 +19,7 @@ jobs:
           python-version: '3.13'
           architecture: x64
       - run: python -m pip install -r requirements.txt pyinstaller==6.16.0
-      - run: python -m unittest -v test_gui test_quota test_desktop
+      - run: python -m unittest -v test_gui test_quota test_desktop test_chats
       - run: python -m PyInstaller --clean --noconfirm --onefile --windowed --name CodexSwap gui.py
       - run: python -m PyInstaller --clean --noconfirm --onefile --console --name cxs codex_swap.py
       - name: Test Windows shell menu

@@ -33,6 +33,25 @@ class DesktopTest(unittest.TestCase):
         self.app.processEvents()
         self.addCleanup(self.window.close)
 
+    def test_shared_picker(self):
+        from test_chats import fixture
+        ids = fixture(self.live.parent)
+        w = self.window
+        dialog = gui.ChatPicker(w, gui.chats.history(self.live.parent), "")
+        dialog.find.setText("нет результатов")
+        self.assertFalse(dialog.start.isEnabled())
+        dialog.find.setText("другое")
+        self.assertTrue(dialog.start.isEnabled())
+        dialog.pin.click()
+        self.assertEqual(dialog.choice[1].id, ids[1])
+        w.state.pin_chat(dialog.choice[1])
+        w.next.click()
+        self.assertEqual(w.current_chat().id, ids[1])
+        with patch("gui.terminal") as run, patch("codex_swap.codex_path", return_value="codex"):
+            w.resume.click()
+            run.assert_called_once_with(["codex", "--no-daemon", "resume", ids[1]],
+                                        cwd=str(self.live.parent / "demo"))
+
     def test_store_mode(self):
         w = self.window
         with patch.object(w.settings, "setValue"):
@@ -42,7 +61,7 @@ class DesktopTest(unittest.TestCase):
             with patch("desktop.switch_and_open") as switch, patch("gui.terminal") as run:
                 state = w.state
                 w.next.click()
-                switch.assert_called_once_with(state, "next")
+                switch.assert_called_once_with(state, "next", None)
                 run.assert_not_called()
             with patch("desktop.check"), patch("desktop.open_app") as launch:
                 w.resume.click()

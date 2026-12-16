@@ -8,7 +8,7 @@ fishdir="${XDG_CONFIG_HOME:-$HOME/.config}/fish/completions"
 mkdir -p "$bin"
 lib="$HOME/.local/lib/codex-swap"
 mkdir -p "$lib"
-install -m 644 codex_swap.py quota.py "$lib/"
+install -m 644 codex_swap.py shared_chats.py quota.py "$lib/"
 cat > "$bin/cxs" <<'LAUNCH'
 #!/bin/sh
 exec python3 -Es "$HOME/.local/lib/codex-swap/codex_swap.py" "$@"

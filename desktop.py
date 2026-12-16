@@ -52,18 +52,21 @@ def check(state, *, closed=True):
         raise Error("Заверши задачи и полностью закрой Codex Desktop, включая значок в трее. Затем повтори действие.")
 
 
-def open_app():
+def open_app(chat=None):
     try:
-        os.startfile(SHELL_ID)
+        os.startfile(f"codex://threads/{chat.id}" if chat else SHELL_ID)
     except OSError as exc:
+        if chat:
+            open_app()
+            raise Error("Windows не открыла ссылку чата. Выбери его в самом Codex.") from exc
         raise Error("Windows не открыла Codex Desktop. Проверь запуск из меню «Пуск».") from exc
 
 
-def switch_and_open(state, name):
+def switch_and_open(state, name, chat=None):
     check(state)
     state.switch(name)
     try:
-        open_app()
+        open_app(chat)
     except Error as exc:
         raise Error("Профиль изменён. " + str(exc)) from exc
 

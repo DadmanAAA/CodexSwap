@@ -54,7 +54,7 @@ else:
 
     def cli(self, *args, fail=False, user="B", **env):
         result = subprocess.run(
-            [sys.executable, "-I", swap.__file__, *args], input="д\n", text=True,
+            [sys.executable, "-Es", swap.__file__, *args], input="д\n", text=True,
             cwd=self.root, capture_output=True,
             env=dict(os.environ, FIXTURE=json.dumps(auth(user)), **env))
         output = result.stdout + result.stderr
@@ -65,7 +65,7 @@ else:
 
     def test_six_profiles_rotation_and_resume(self):
         files = ["history.jsonl", "sessions/chat", "memories_1.sqlite",
-                 "state_5.sqlite", "session_index.jsonl", "skills/example"]
+                 "thread_history_1.sqlite", "session_index.jsonl", "skills/example"]
         for file in files:
             path = self.home / file
             path.parent.mkdir(exist_ok=True)
