@@ -35,7 +35,7 @@ QLabel { background:transparent; }
 #selected { background:#151514; border-color:#51504c; }
 #row:hover, #selected:hover { border:1px solid #777570; background:#191918; }
 #name { font-size:16px; font-weight:650; }
-QPushButton, QLineEdit, QMenu, QComboBox {
+QPushButton, QLineEdit, QPlainTextEdit, QMenu, QComboBox {
     border:1px solid #363635; background:#191918; border-radius:6px; padding:8px 13px;
 }
 QPushButton { font-weight:550; font-size:13px; }
@@ -49,7 +49,8 @@ QPushButton#quiet { color:#c7c6bf; background:transparent; border:1px solid tran
 QPushButton#quiet:hover, QPushButton#quiet:checked { background:#252524; color:white; }
 QPushButton#key { padding:7px 10px; color:#dddcd6; background:#101010; border:1px dashed #53534e; }
 QPushButton#key:hover, QPushButton#key:checked { color:#fff; background:#292927; border-color:#cccac5; }
-QLineEdit { background:#101010; padding:8px 11px; selection-background-color:#44433f; }
+QPlainTextEdit:read-only { color:#bfe4bd; font-family:"MONOSPACE"; font-size:12px; }
+QLineEdit, QPlainTextEdit { background:#101010; padding:8px 11px; selection-background-color:#44433f; }
 QLineEdit:focus, QPushButton:focus, QPushButton#quiet:focus, QComboBox:focus { border:1px solid #c1bba8; }
 QMenu { padding:5px; }
 QMenu, QComboBox QAbstractItemView {background:#171716; selection-background-color:#464540;}

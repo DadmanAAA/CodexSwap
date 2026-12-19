@@ -12,6 +12,9 @@ import os
 from pathlib import Path
 import re
 import stat
+import signal
+import threading
+import time
 import subprocess
 import sys
 import tempfile
@@ -312,6 +315,190 @@ def pick_chat(home, value=None):
     return chats.select(items, value)
 
 
+class NightRun:
+    """One local thread and one identity for the lifetime of an unattended run."""
+
+    def __init__(self, state, chat, prompt, writable=False):
+        if not state.active:
+            raise Error(tr("No active profile"))
+        if not chat:
+            raise Error(tr("No local chats found."))
+        self.home = state.path.parent
+        self.vault = state.vault
+        self.account = identity(state.current)
+        self.name = state.active
+        self.chat = chat
+        self.cwd = chat.folder().resolve()
+        self.continuation = tr("Continue the unfinished task in this chat. Check progress first and avoid repeating completed actions.")
+        self.prompt = prompt.strip() or self.continuation
+        self.sandbox = "workspace-write" if writable else "read-only"
+        self.stop = threading.Event()
+        self.attempts = 0
+
+    def current(self):
+        state = Switcher()
+        if (state.path.parent != self.home or state.active != self.name or
+                identity(state.current) != self.account):
+            raise Error(tr("Login changed. Check the selected profile."))
+        chat = chats.select(chats.history(self.home), self.chat.id)
+        if chat.folder().resolve() != self.cwd:
+            raise Error(tr("Chat folder changed. Check the project before restarting."))
+        return state.current
+
+    def run(self, notify):
+        import quota
+        # The same lock gates all profile changes. Codex may still refresh its tokens.
+        with lock(self.vault / "lock"):
+            self.exe = codex_path()
+            self.deadline = time.time() + 12 * 3600
+            failed = False
+            waits = 0
+            while not self.stop.is_set():
+                notify(tr("Checking remaining quota…"))
+                report = quota.fetch(self.current())
+                if self.stop.is_set():
+                    break
+                score = quota.headroom(report)
+                if score < 0:
+                    raise Error(report.get("error") or tr("Cannot verify the quota or reset time."))
+                if not score:
+                    exhausted = [w for w in report["windows"] if not w["scope"] and w["remaining"] == 0]
+                    if not exhausted or not all(w["reset"] for w in exhausted):
+                        raise Error(tr("Cannot verify the quota or reset time."))
+                    reset = max(w["reset"] for w in exhausted)
+                    if reset + 15 >= self.deadline or waits >= 4:
+                        raise Error(tr("Reset outside the night window or retry limit reached."))
+                    waits += 1
+                    notify(tr("Waiting for reset  ·  ") + quota.reset_text(reset))
+                    while time.time() < reset + 15:
+                        if self.stop.wait(min(300, max(0, reset + 15 - time.time()))):
+                            return tr("Stopped")
+                        self.current()
+                    failed = False
+                    continue
+                if failed:
+                    raise Error(tr("Quota exhaustion was not confirmed. Check the chat."))
+                if time.time() >= self.deadline:
+                    raise Error(tr("Night mode timed out. Check the chat."))
+                self.current()
+                if self.stop.is_set():
+                    break
+                self.attempts += 1
+                notify(tr("Running  ·  attempt {}").format(self.attempts))
+                outcome = self.turn()
+                if self.stop.is_set():
+                    break
+                if outcome == "done":
+                    return tr("Turn finished. Review the result in the chat.")
+                if outcome != "limit":
+                    raise Error(tr("Codex stopped. Check the chat and CLI setup."))
+                failed = True
+                self.prompt = self.continuation
+        return tr("Stopped")
+
+    def turn(self):
+        cmd = [self.exe, "--no-daemon", "exec", "--sandbox", self.sandbox,
+               "--json", "resume", self.chat.id, "-"]
+        env = dict(os.environ, CODEX_HOME=str(self.home))
+        for key in ("CODEX_API_KEY", "OPENAI_API_KEY", "CODEX_ACCESS_TOKEN"):
+            env.pop(key, None)
+        with subprocess.Popen(cmd, cwd=self.cwd, env=env, stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              creationflags=subprocess.CREATE_NO_WINDOW if WINDOWS else 0,
+                              start_new_session=not WINDOWS) as proc:
+            result = []
+            reader = threading.Thread(target=lambda: result.append(self.events(proc.stdout)), daemon=True)
+            reader.start()
+            try:
+                with proc.stdin:
+                    proc.stdin.write(self.prompt.encode("utf-8"))
+                next_check = time.monotonic() + 60
+                while proc.poll() is None:
+                    if self.stop.wait(0.5):
+                        return "stopped"
+                    if time.monotonic() >= next_check:
+                        self.current()
+                        next_check = time.monotonic() + 60
+                    if time.time() >= self.deadline:
+                        raise Error(tr("Night mode timed out. Check the chat."))
+                reader.join(timeout=3)
+                if reader.is_alive() or not result:
+                    return "error"
+                if proc.returncode and result[0] == "done":
+                    return "error"
+                return result[0]
+            finally:
+                if proc.poll() is None:
+                    self.terminate(proc)
+
+    @staticmethod
+    def terminate(proc):
+        try:
+            if WINDOWS:
+                taskkill = Path(os.environ["SystemRoot"]) / "System32/taskkill.exe"
+                subprocess.run([str(taskkill), "/PID", str(proc.pid), "/T", "/F"],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               creationflags=subprocess.CREATE_NO_WINDOW, timeout=8)
+            else:
+                os.killpg(proc.pid, signal.SIGTERM)
+                try:
+                    proc.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    os.killpg(proc.pid, signal.SIGKILL)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
+    def events(self, stream):
+        # Only inspect CLI control events, never tool output or agent messages.
+        thread = None
+        outcome = "error"
+        for raw in stream:
+            try:
+                event = json.loads(raw)
+            except (ValueError, RecursionError):
+                continue
+            if not isinstance(event, dict):
+                continue
+            kind = event.get("type")
+            if kind == "thread.started":
+                thread = event.get("thread_id")
+                if thread != self.chat.id:
+                    self.stop.set()
+            elif kind == "turn.completed" and thread == self.chat.id:
+                outcome = "done"
+            elif kind in ("turn.failed", "error"):
+                error = event.get("error") or event
+                text = str(error.get("message", "")) if isinstance(error, dict) else ""
+                code = error.get("code") if isinstance(error, dict) else None
+                if code == "usage_limit_reached" or re.search(
+                        r"usage[_ ]limit(?:[_ ]reached)?|out of (?:codex )?credits", text, re.I):
+                    outcome = "limit"
+                else:
+                    outcome = "error"
+        return outcome
+
+
+def night_cli(args):
+    state = Switcher()
+    chat = pick_chat(state.path.parent, args.chat) if args.chat else state.preferred_chat(Path.cwd())
+    if not chat:
+        raise Error(tr("No local chats found."))
+    print(tr("Night mode"), " · ", state.active, " · ", chat.title)
+    print(chats.clean(str(chat.folder())))
+    print(tr("Close other Codex sessions. Keep this computer awake. One account, up to 12 hours."))
+    if not sys.stdin.isatty():
+        raise Error(tr("Confirm the task in an interactive terminal."))
+    prompt = input(tr("Task or Enter to continue  › "))
+    task = NightRun(state, chat, prompt, args.workspace_write)
+    print(task.sandbox)
+    if input(tr("Start night mode? [y/N] ")).strip().casefold() not in ("y", "д"):
+        return
+    print(task.run(lambda message: print(message, flush=True)))
+
+
 def main():
     parser = argparse.ArgumentParser(
         prog="cxs", description=tr("Switch local Codex profiles. Run without arguments for the menu."),
@@ -332,7 +519,16 @@ def main():
     special.add_argument("--language", choices=("en", "ru"), help=tr("set the interface language"))
     special.add_argument("--check-update", action="store_true", help=tr("check for a new stable release"))
     special.add_argument("--update", action="store_true", help=tr("offer to install the latest release"))
+    special.add_argument("--night", action="store_true", help=tr("resume one chat after quota resets"))
+    parser.add_argument("--workspace-write", action="store_true", help=tr("allow workspace writes in night mode"))
     args = parser.parse_args()
+    if args.night:
+        if any((args.action, args.names, args.gui, args.json, args.resume, args.pin,
+                args.unpin, args.continue_chat, args.device)):
+            parser.error(tr("Use --night with only --chat and --workspace-write."))
+        return night_cli(args)
+    if args.workspace_write:
+        parser.error(tr("--workspace-write requires --night."))
     if args.language:
         languages.set_language(args.language)
         print(tr("Language saved."))

@@ -52,6 +52,29 @@ class DesktopTest(unittest.TestCase):
             run.assert_called_once_with(["codex", "--no-daemon", "resume", ids[1]],
                                         cwd=str(self.live.parent / "demo"))
 
+    def test_night_dialog(self):
+        from tests.test_chats import fixture
+        from PySide6.QtTest import QTest
+        fixture(self.live.parent)
+        state = self.window.state
+        chat = state.preferred_chat()
+        dialog = gui.NightDialog(self.window, state, chat)
+        dialog.show()
+        self.addCleanup(dialog.close)
+        self.assertEqual(dialog.threads.currentData().id, chat.id)
+        self.assertFalse(dialog.writes.isChecked())
+        dialog.writes.setChecked(True)
+        with patch("gui.desktop.running", return_value=False), patch.object(
+                gui.NightRun, "run", autospec=True, return_value="finished") as run:
+            dialog.start.click()
+            self.assertIsNotNone(dialog.job)
+            self.assertTrue(dialog.job.wait(3000))
+            QTest.qWait(20)
+            self.assertEqual(run.call_args.args[0].sandbox, "workspace-write")
+            self.assertIsNone(dialog.job)
+            self.assertIn("finished", dialog.log.toPlainText())
+            self.assertTrue(dialog.start.isHidden())
+
     def test_store_mode(self):
         w = self.window
         with patch.object(w.settings, "setValue"):

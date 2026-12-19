@@ -19,7 +19,7 @@ jobs:
           python-version: '3.13'
           architecture: x64
       - run: python -m pip install -r requirements.txt pyinstaller==6.16.0 Pillow
-      - run: python -m unittest -v tests.test_gui tests.test_quota tests.test_desktop tests.test_chats tests.test_updates
+      - run: python -m unittest -v tests.test_gui tests.test_quota tests.test_desktop tests.test_chats tests.test_updates tests.test_night
       - run: python -m PyInstaller --clean --noconfirm --onefile --windowed --icon codex-swap.png --add-data "codex-swap.png:." --name CodexSwap gui.py
       - run: python -m PyInstaller --clean --noconfirm --onefile --console --icon codex-swap.png --name cxs codex_swap.py
       - name: Test Windows shell menu

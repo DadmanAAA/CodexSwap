@@ -35,3 +35,4 @@
 !/docs/
 !/docs/preview.png
 !/docs/preview-en.png
+!/tests/test_night.py

@@ -17,10 +17,10 @@ import shared_chats as chats
 from PySide6.QtCore import Qt, QSettings, QThread, Signal, QTimer
 from PySide6.QtGui import QFont, QShortcut, QKeySequence, QIcon
 from PySide6.QtWidgets import (
-    QApplication, QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QLineEdit,
+    QApplication, QDialog, QPlainTextEdit, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QLineEdit,
     QWidget, QScrollArea, QFileDialog, QMenu, QMessageBox, QCheckBox, QFrame, QProgressBar, QComboBox, QTreeWidget, QTreeWidgetItem, QHeaderView,
 )
-from codex_swap import Error, Switcher, WINDOWS, resume_command, check_name
+from codex_swap import Error, NightRun, Switcher, WINDOWS, resume_command, check_name
 
 from console_ui import Banner, Palette, Segments, style
 
@@ -196,6 +196,136 @@ class ChatPicker(QDialog):
         self.accept()
 
 
+class NightJob(QThread):
+    progress = Signal(str)
+
+    def __init__(self, task):
+        super().__init__()
+        self.task = task
+        self.result = ""
+
+    def run(self):
+        try:
+            self.result = self.task.run(self.progress.emit)
+        except (Error, chats.HistoryError) as exc:
+            self.result = str(exc)
+        except Exception:
+            self.result = tr("Codex stopped. Check the chat and CLI setup.")
+
+
+class NightDialog(QDialog):
+    def __init__(self, parent, state, selected):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Night mode"))
+        self.setWindowFlag(Qt.WindowMinimizeButtonHint, True)
+        self.resize(614, 472)
+        self.state = state
+        self.job = None
+        self.summary = ""
+        box = QVBoxLayout(self)
+        box.setContentsMargins(23, 22, 23, 20)
+        box.setSpacing(12)
+        top = line(box)
+        top.addWidget(label(tr("Night mode"), "title"))
+        top.addStretch()
+        top.addWidget(label(state.active, "live"))
+        top.addWidget(label(" /  Codex CLI", "status"))
+        hint = label(tr("Close other Codex sessions. Keep this computer awake. One account, up to 12 hours."))
+        hint.setWordWrap(True)
+        box.addWidget(hint)
+        self.threads = QComboBox()
+        self.threads.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.threads.setAccessibleName(tr("Shared chats"))
+        for chat in chats.history(state.path.parent):
+            self.threads.addItem(chat.title, chat)
+            if selected and chat.id == selected.id:
+                self.threads.setCurrentIndex(self.threads.count() - 1)
+        if not selected or not self.threads.currentData() or self.threads.currentData().id != selected.id:
+            self.threads.setCurrentIndex(-1)
+        self.threads.setPlaceholderText(tr("Choose a shared chat to continue"))
+        box.addWidget(self.threads)
+        self.folder = label("", "path")
+        box.addWidget(self.folder)
+        self.task = QPlainTextEdit()
+        self.task.setPlaceholderText(tr("Describe the task or leave blank to continue the unfinished task in this chat."))
+        self.task.setAccessibleName(tr("Task"))
+        box.addWidget(self.task, 1)
+        self.writes = QCheckBox(tr("Allow edits in the project folder"))
+        box.addWidget(self.writes)
+        self.log = QPlainTextEdit()
+        self.log.setReadOnly(True)
+        self.log.setMaximumBlockCount(40)
+        self.log.setPlaceholderText(tr("Activity and reset times will appear here."))
+        box.addWidget(self.log, 1)
+        actions = line(box)
+        self.elapsed = label("00:00:00", "status")
+        actions.addWidget(self.elapsed)
+        actions.addStretch()
+        self.cancel = button(tr("Close"), self.reject, "quiet")
+        self.start = button(tr("Start night mode"), self.begin, "primary")
+        for b in (self.cancel, self.start):
+            b.setAutoDefault(False)
+            actions.addWidget(b)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.tick)
+        self.threads.currentIndexChanged.connect(self.choose)
+        self.choose()
+
+    def choose(self):
+        chat = self.threads.currentData()
+        self.start.setEnabled(bool(chat))
+        info = chat.date + "  ·  " + chats.clean(chat.project) if chat else tr("Choose a shared chat to continue")
+        self.folder.setText(self.folder.fontMetrics().elidedText(info, Qt.ElideMiddle, 535))
+        self.folder.setToolTip(info)
+
+    def tick(self):
+        self.elapsed.setText(time.strftime("%H:%M:%S", time.gmtime(time.monotonic() - self.since)))
+
+    def record(self, message):
+        self.log.appendPlainText(time.strftime("%H:%M:%S  ") + message)
+
+    def begin(self):
+        if self.job:
+            return
+        try:
+            if WINDOWS and desktop.running():
+                raise Error(tr("Finish running tasks and quit Codex Desktop, including the tray icon. Then try again."))
+            task = NightRun(self.state, self.threads.currentData(), self.task.toPlainText(), self.writes.isChecked())
+        except (Error, chats.HistoryError, OSError) as exc:
+            self.record(str(exc))
+            return
+        self.job = NightJob(task)
+        self.job.progress.connect(self.record)
+        self.job.finished.connect(self.finish)
+        self.since = time.monotonic()
+        self.timer.start(1000)
+        self.threads.setEnabled(False)
+        self.task.setReadOnly(True)
+        self.writes.setEnabled(False)
+        self.start.hide()
+        self.cancel.setText(tr("Stop"))
+        self.record(tr("Night mode") + "  ·  " + task.sandbox)
+        self.job.start()
+
+    def finish(self):
+        self.timer.stop()
+        self.tick()
+        job, self.job = self.job, None
+        self.summary = job.result
+        self.record(self.summary)
+        self.cancel.setText(tr("Close"))
+        self.cancel.setEnabled(True)
+        job.deleteLater()
+
+    def reject(self):
+        if self.job:
+            self.job.task.stop.set()
+            self.cancel.setEnabled(False)
+            self.cancel.setText(tr("Stopping…"))
+            return
+        super().reject()
+
+
 class UpdateJob(QThread):
     def __init__(self, release=None, manual=False):
         super().__init__()
@@ -344,6 +474,9 @@ class Window(QWidget):
         shared.addWidget(self.conversations)
         self.chat_info = label("")
         shared.addWidget(self.chat_info, 1)
+        self.night = button(tr("Night mode"), self.open_night, "key")
+        self.night.setToolTip(tr("Resume this chat after quota resets  ·  Codex CLI"))
+        shared.addWidget(self.night)
         self.note = label("", "notice")
         self.note.setWordWrap(True)
         layout.addWidget(self.note)
@@ -511,6 +644,7 @@ class Window(QWidget):
     def palette(self):
         actions = [
             (tr("Shared chats   /   Ctrl+J"), self.conversations.click),
+            (tr("Night mode"), self.night.click),
             (tr("Find profile   /   Ctrl+F"), self.search.setFocus),
             (tr("Refresh limits   /   F5"), self.reload.click),
             (self.resume.text(), self.resume.click),
@@ -626,6 +760,7 @@ class Window(QWidget):
 
     def update_chat(self):
         self.conversations.setEnabled(bool(self.state))
+        self.night.setEnabled(bool(self.state and self.state.active and not self.waiting))
         if not self.state:
             self.chat_info.clear()
             return
@@ -637,6 +772,21 @@ class Window(QWidget):
             text = str(exc)
         self.chat_info.setText(self.chat_info.fontMetrics().elidedText(text, Qt.ElideRight, 435))
         self.chat_info.setToolTip(text)
+
+    def open_night(self):
+        if not self.state or not self.state.active or self.waiting:
+            self.notice(tr("Save your current login or add an account"))
+            return
+        try:
+            if not chats.history(self.state.path.parent):
+                raise Error(tr("No local chats found."))
+            dialog = NightDialog(self, self.state, self.current_chat())
+            dialog.exec()
+            if dialog.summary:
+                self.refresh(dialog.summary)
+            dialog.deleteLater()
+        except (Error, chats.HistoryError, OSError) as exc:
+            self.notice(str(exc))
 
     def pick_chat(self):
         try:
