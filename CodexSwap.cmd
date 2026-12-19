@@ -35,11 +35,12 @@ echo    [D] Device code                  [R] Remove profile
 echo    [U] Quotas and resets            [C] Shared chats
 echo    [G] Open CodexSwap               [Q] Quit
 echo    [L] Русский                      [V] Check for updates
+echo    [N] Night mode (CLI, read-only)
 echo    ----------------------------------------------------------
 echo    Project folder
 cd
 echo.
-choice /n /c 123456ASDRGUCQLV /m "   Choose an action  > "
+choice /n /c 123456ASDRGUCQLVN /m "   Choose an action  > "
 goto dispatch
 :russian
 echo    [1] Следующий и продолжить чат    [2] Следующий профиль
@@ -51,13 +52,15 @@ echo    [D] Добавить по коду устройства   [R] Удали
 echo    [U] Остаток лимитов и сброс       [C] Общие чаты
 echo    [G] Открыть окно CodexSwap        [Q] Выход
 echo    [L] English                      [V] Проверить обновления
+echo    [N] Ночной режим (CLI, только чтение)
 echo    ----------------------------------------------------------
 echo    Папка проекта
 cd
 echo.
-choice /n /c 123456ASDRGUCQLV /m "   Выбери действие  > "
+choice /n /c 123456ASDRGUCQLVN /m "   Выбери действие  > "
 :dispatch
-if errorlevel 17 goto done
+if errorlevel 18 goto done
+if errorlevel 17 goto night
 if errorlevel 16 goto update
 if errorlevel 15 goto language
 if errorlevel 14 goto done
@@ -83,6 +86,10 @@ if /i "%lang%"=="ru" (
     "%tool%" --language ru
 )
 goto result
+:night
+"%tool%" --night
+pause
+goto menu
 :update
 "%tool%" --update
 pause

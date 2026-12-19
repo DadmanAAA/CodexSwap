@@ -53,7 +53,7 @@ def history(home):
             if "thread_source" in fields:
                 where.append("(thread_source IS NULL OR thread_source = 'user')")
             if "source" in fields:
-                where.append("source IN ('cli','vscode','appServer','app_server','desktop','chatgpt','unknown')")
+                where.append("source IN ('cli','exec','vscode','appServer','app_server','desktop','chatgpt','unknown')")
             if "attached_thread_parent_id" in fields:
                 where.append("attached_thread_parent_id IS NULL")
             query = (f"SELECT id, substr({title},1,180), cwd, COALESCE({order}) AS recent "

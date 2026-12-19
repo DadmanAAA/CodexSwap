@@ -75,7 +75,7 @@ For a task that may hit a usage limit, start it **inside CodexSwap**. Install Co
 
 The runner uses the selected account and chat ID throughout. It waits for a verified primary quota reset and checks again before continuing. A successful Codex reply ends the run, even if it asks a question. Review the answer in the original chat. Account changes, missing quota data and unrelated errors stop the run. The maximum is 12 hours and four waits. Sleep, quitting the program or restarting the computer can interrupt work.
 
-From an interactive terminal, run `cxs --night` for the pinned or latest project chat. Use `cxs --night --chat 3 --workspace-write` to choose a specific chat and allow project edits. Read-only is the default. Press **Ctrl+C** to cancel. Review any tools and MCP servers configured for the project before unattended use.
+In Windows CMD press **N** for a read-only run. From an interactive terminal, run `cxs --night` for the pinned or latest project chat. Use `cxs --night --chat 3 --workspace-write` to choose a specific chat and allow project edits. Read-only is the default. Press **Ctrl+C** to cancel. Review any tools and MCP servers configured for the project before unattended use.
 
 ## Quotas and shortcuts
 

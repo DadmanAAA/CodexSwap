@@ -62,6 +62,12 @@ class SharedTests(unittest.TestCase):
         s.pin_chat(None)
         self.assertEqual(s.preferred_chat(self.home).id, self.ids[2])
 
+    def test_exec_resumed_chat_stays_visible(self):
+        with sqlite3.connect(self.home / "state_5.sqlite") as db:
+            db.execute("UPDATE threads SET source = 'exec'")
+        db.close()
+        self.assertEqual([c.id for c in chats.history(self.home)], self.ids[:3][::-1])
+
     def test_exact_launch(self):
         chat = chats.latest(self.home)
         with patch("os.startfile", create=True) as launch:
