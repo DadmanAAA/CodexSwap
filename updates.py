@@ -16,7 +16,7 @@ import zipfile
 from languages import tr
 
 VERSION = "1.6.0"
-REPO = "DadmanAAA/CodexSwap"
+REPO = "kr1kaTF/CodexSwap"
 RELEASES = f"https://github.com/{REPO}/releases/latest"
 API = f"repos/{REPO}/releases"
 LINUX = "CodexSwap-Linux.zip"

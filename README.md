@@ -3,7 +3,7 @@
   <h1>CodexSwap</h1>
   <p><strong>Switch Codex accounts and pick up the same local conversation.</strong></p>
   <p>Windows x64 · Linux · English / Русский · <strong>100% VibeCode</strong></p>
-  <p><b>English</b> · <a href="README.ru.md">Русский</a> · <a href="https://github.com/DadmanAAA/CodexSwap/releases/latest">Latest release</a> · <a href="CHANGELOG.md">What's new</a> · <a href="SECURITY.md">Privacy</a></p>
+  <p><b>English</b> · <a href="README.ru.md">Русский</a> · <a href="https://github.com/kr1kaTF/CodexSwap/releases/latest">Latest release</a> · <a href="CHANGELOG.md">What's new</a> · <a href="SECURITY.md">Privacy</a></p>
 </div>
 
 ![CodexSwap with three example profiles, remaining quotas and a pinned chat](docs/preview-en.png)
@@ -12,9 +12,9 @@
 
 | Platform | Download | Start here |
 | --- | --- | --- |
-| Windows · Codex Desktop | [CodexSwap.exe](https://github.com/DadmanAAA/CodexSwap/releases/latest/download/CodexSwap.exe) | Run the standalone app. No Python or terminal required. |
-| Windows · GUI + CLI + CMD | [CodexSwap-Windows-x64.zip](https://github.com/DadmanAAA/CodexSwap/releases/latest/download/CodexSwap-Windows-x64.zip) | Extract all three files together. Open `CodexSwap.exe` or `CodexSwap.cmd`. |
-| Linux · GUI + CLI | [CodexSwap-Linux.zip](https://github.com/DadmanAAA/CodexSwap/releases/latest/download/CodexSwap-Linux.zip) | Extract and run the [Linux installer](#linux). |
+| Windows · Codex Desktop | [CodexSwap.exe](https://github.com/kr1kaTF/CodexSwap/releases/latest/download/CodexSwap.exe) | Run the standalone app. No Python or terminal required. |
+| Windows · GUI + CLI + CMD | [CodexSwap-Windows-x64.zip](https://github.com/kr1kaTF/CodexSwap/releases/latest/download/CodexSwap-Windows-x64.zip) | Extract all three files together. Open `CodexSwap.exe` or `CodexSwap.cmd`. |
+| Linux · GUI + CLI | [CodexSwap-Linux.zip](https://github.com/kr1kaTF/CodexSwap/releases/latest/download/CodexSwap-Linux.zip) | Extract and run the [Linux installer](#linux). |
 
 **100% VibeCode.** This independent project was built entirely through vibe coding. It handles real login data. Read [how profiles are stored](SECURITY.md) before adding accounts. Windows builds are unsigned.
 
@@ -65,6 +65,18 @@ Only the active `auth.json` changes inside `CODEX_HOME`. Sessions, local memory,
 > [!IMPORTANT]
 > Resuming can send chat and project context through the selected account. Only use profiles authorized for that work. Shared history provides no backup.
 
+## Night mode
+
+For a task that may hit a usage limit, start it **inside CodexSwap**. Install Codex CLI on PATH even if you normally use Windows Desktop. Close other Codex sessions, keep the computer awake and leave CodexSwap open.
+
+1. Choose **Night mode** next to **Shared chats**. Check the profile, chat title and project folder.
+2. Enter the task or leave the field blank to continue an unfinished task. Turn on **Allow edits in the project folder** only when the task needs file changes.
+3. Click **Start night mode**. The activity panel shows checks, reset times and attempts. **Stop** cancels the run. Closing the dialog while running requests cancellation.
+
+The runner uses the selected account and chat ID throughout. It waits for a verified primary quota reset and checks again before continuing. A successful Codex reply ends the run, even if it asks a question. Review the answer in the original chat. Account changes, missing quota data and unrelated errors stop the run. The maximum is 12 hours and four waits. Sleep, quitting the program or restarting the computer can interrupt work.
+
+From an interactive terminal, run `cxs --night` for the pinned or latest project chat. Use `cxs --night --chat 3 --workspace-write` to choose a specific chat and allow project edits. Read-only is the default. Press **Ctrl+C** to cancel. Review any tools and MCP servers configured for the project before unattended use.
+
 ## Quotas and shortcuts
 
 Bars show **remaining** quota. Hover to see usage, or hover over compact percentages to see reset times. Sort by **Quota ↓** to rank profiles by the lowest remaining percentage across their primary limits. Plan, extra limits and manual resets appear when available. Switching and spending resets are always manual.
@@ -108,6 +120,6 @@ The GUI checks the latest stable GitHub Release at startup and every six hours w
 
 ## Development
 
-On Linux, run `~/.local/share/codex-swap-gui/venv/bin/python -m unittest -v` from the checkout after installation. Run `python3 package_linux.py` to build the Linux ZIP. The [Windows workflow](https://github.com/DadmanAAA/CodexSwap/blob/main/.github/workflows/windows.yml) tests the updater, compiles both executables with PyInstaller and launches them with sample data.
+On Linux, run `~/.local/share/codex-swap-gui/venv/bin/python -m unittest -v` from the checkout after installation. Run `python3 package_linux.py` to build the Linux ZIP. The [Windows workflow](https://github.com/kr1kaTF/CodexSwap/blob/main/.github/workflows/windows.yml) tests the updater, compiles both executables with PyInstaller and launches them with sample data.
 
 Quota display and request handling were inspired by [maddada/codex-swap](https://github.com/maddada/codex-swap). This implementation uses Python and PySide6.

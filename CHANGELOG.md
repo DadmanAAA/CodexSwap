@@ -1,6 +1,20 @@
 # Changelog · История изменений
 
-## [1.5.0](https://github.com/DadmanAAA/CodexSwap/releases/tag/v1.5.0) · 2026-12-16
+## [1.6.0](https://github.com/kr1kaTF/CodexSwap/releases/tag/v1.6.0) · 2026-12-19
+
+### English
+
+- **Night mode** runs a task in an existing local chat on the selected account. After confirmed quota exhaustion it waits for the reset, rechecks quota and resumes the same chat.
+- Install Codex CLI and open **Night mode** next to **Shared chats**, or run `cxs --night`. Project edits require explicit opt-in. The session stops after a successful reply, an unrelated error, cancellation or 12 hours.
+- Updated the GitHub download and update links after the repository moved.
+
+### Русский
+
+- **Ночной режим** запускает задачу в существующем локальном чате на выбранном аккаунте. Когда основной лимит исчерпан, программа дожидается сброса, проверяет остаток и продолжает тот же чат.
+- Установи Codex CLI и открой **Ночной режим** рядом с кнопкой **Общие чаты** или выполни `cxs --night`. Изменения в проекте включаются отдельно. Запуск завершается после успешного ответа, другой ошибки, отмены или через 12 часов.
+- Обновлены ссылки для загрузки и проверки обновлений после переезда репозитория.
+
+## [1.5.0](https://github.com/kr1kaTF/CodexSwap/releases/tag/v1.5.0) · 2026-12-16
 
 ### English
 

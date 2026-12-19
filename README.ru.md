@@ -3,7 +3,7 @@
   <h1>CodexSwap</h1>
   <p><strong>Переключай аккаунты Codex и продолжай тот же локальный чат.</strong></p>
   <p>Windows x64 · Linux · English / Русский · <strong>100% VibeCode</strong></p>
-  <p><a href="README.md">English</a> · <b>Русский</b> · <a href="https://github.com/DadmanAAA/CodexSwap/releases/latest">Последняя версия</a> · <a href="CHANGELOG.md">Что нового</a> · <a href="SECURITY.md">Приватность</a></p>
+  <p><a href="README.md">English</a> · <b>Русский</b> · <a href="https://github.com/kr1kaTF/CodexSwap/releases/latest">Последняя версия</a> · <a href="CHANGELOG.md">Что нового</a> · <a href="SECURITY.md">Приватность</a></p>
 </div>
 
 ![Окно CodexSwap с тремя тестовыми профилями, остатком лимитов и закреплённым чатом](docs/preview.png)
@@ -12,9 +12,9 @@
 
 | Платформа | Скачать | Как запустить |
 | --- | --- | --- |
-| Windows · Codex Desktop | [CodexSwap.exe](https://github.com/DadmanAAA/CodexSwap/releases/latest/download/CodexSwap.exe) | Открой файл двойным щелчком. Python и терминал не нужны. |
-| Windows · окно + CLI + CMD | [CodexSwap-Windows-x64.zip](https://github.com/DadmanAAA/CodexSwap/releases/latest/download/CodexSwap-Windows-x64.zip) | Распакуй все три файла в одну папку. Открой `CodexSwap.exe` или `CodexSwap.cmd`. |
-| Linux · окно + CLI | [CodexSwap-Linux.zip](https://github.com/DadmanAAA/CodexSwap/releases/latest/download/CodexSwap-Linux.zip) | Распакуй архив и запусти [установщик для Linux](#linux). |
+| Windows · Codex Desktop | [CodexSwap.exe](https://github.com/kr1kaTF/CodexSwap/releases/latest/download/CodexSwap.exe) | Открой файл двойным щелчком. Python и терминал не нужны. |
+| Windows · окно + CLI + CMD | [CodexSwap-Windows-x64.zip](https://github.com/kr1kaTF/CodexSwap/releases/latest/download/CodexSwap-Windows-x64.zip) | Распакуй все три файла в одну папку. Открой `CodexSwap.exe` или `CodexSwap.cmd`. |
+| Linux · окно + CLI | [CodexSwap-Linux.zip](https://github.com/kr1kaTF/CodexSwap/releases/latest/download/CodexSwap-Linux.zip) | Распакуй архив и запусти [установщик для Linux](#linux). |
 
 **100% VibeCode.** Этот независимый проект полностью создан вайбкодингом. Программа работает с настоящими данными входа. Перед добавлением аккаунтов прочитай, [как хранятся профили](SECURITY.md#русский). Сборки Windows без цифровой подписи.
 
@@ -65,6 +65,18 @@ cxs work -r
 > [!IMPORTANT]
 > При продолжении чата его содержимое и контекст проекта могут отправляться через выбранный аккаунт. Используй только профили, которым можно доверить эти данные. Общая история не создаёт резервную копию.
 
+## Ночной режим
+
+Запускай ночную задачу **из CodexSwap**. Даже для Windows Desktop нужен установленный Codex CLI в PATH. Закрой другие сеансы Codex, отключи сон компьютера и оставь CodexSwap открытым.
+
+1. Нажми **Ночной режим** рядом с кнопкой **Общие чаты**. Проверь профиль, название чата и папку проекта.
+2. Введи задание или оставь поле пустым, чтобы продолжить незавершённую задачу. Если нужно редактировать файлы, включи **Разрешить изменения в папке проекта**.
+3. Нажми **Запустить на ночь**. В журнале видны проверки, время сброса и номера запусков. Кнопка **Остановить** или закрытие окна во время работы запрашивает отмену.
+
+Весь запуск идёт в одном чате на выбранном аккаунте. После подтверждённого исчерпания основного лимита программа ждёт сброса и снова проверяет остаток. После успешного ответа Codex работа заканчивается, даже если он задал вопрос. Результат смотри в исходном чате. Смена аккаунта, недоступные данные о лимите или другая ошибка останавливают запуск. Максимум 12 часов и четыре ожидания. Сон компьютера, выход из приложения и перезагрузка могут прервать работу.
+
+В интерактивном терминале `cxs --night` выбирает закреплённый или последний чат проекта. Команда `cxs --night --chat 3 --workspace-write` выбирает конкретный чат и разрешает изменения в проекте. По умолчанию доступно только чтение. Для отмены нажми **Ctrl+C**. Перед запуском без присмотра проверь подключённые инструменты и серверы MCP.
+
 ## Лимиты и быстрые команды
 
 Полосы показывают **остаток**. Наведи курсор на шкалу, чтобы увидеть расход, или на процент в компактном режиме, чтобы узнать время сброса. Кнопка **По остатку ↓** сортирует профили по наименьшему остатку среди основных лимитов. Тариф, дополнительные ограничения и ручные сбросы видны, когда их сообщает сервис. Программа сама не переключает аккаунты и не расходует сбросы.
@@ -108,6 +120,6 @@ cxs work -r
 
 ## Разработка
 
-В Linux после установки запусти из репозитория `~/.local/share/codex-swap-gui/venv/bin/python -m unittest -v`. Команда `python3 package_linux.py` создаёт архив Linux. [Сценарий Windows](https://github.com/DadmanAAA/CodexSwap/blob/main/.github/workflows/windows.yml) проверяет обновление, собирает оба EXE через PyInstaller и запускает их на тестовых данных.
+В Linux после установки запусти из репозитория `~/.local/share/codex-swap-gui/venv/bin/python -m unittest -v`. Команда `python3 package_linux.py` создаёт архив Linux. [Сценарий Windows](https://github.com/kr1kaTF/CodexSwap/blob/main/.github/workflows/windows.yml) проверяет обновление, собирает оба EXE через PyInstaller и запускает их на тестовых данных.
 
 Идея панели и способ запроса лимитов взяты из [maddada/codex-swap](https://github.com/maddada/codex-swap). Реализация написана на Python и PySide6.
